@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: outpost architecture
-description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, and which modules serve devices, uptime and Review?
+description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, and how are alerts decided, sent to chat and ntfy, and shown in Activity?
 tags: [architecture, overview]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -93,6 +93,42 @@ Away until the next check turns it Down, with the outage starting at the change.
 
 The UI screens are `frontend/src/pages/Overview.tsx`, `Devices.tsx`, `Device.tsx` and
 `Review.tsx`; the typed client is `frontend/src/api/devices.ts`.
+
+# Alerts
+
+`run_check` raises an alert for Down, Up (from Down), a new hardware address, and a Not
+recognized device that answers after more than its down-after time (R31; a shorter return is
+an ordinary `state_changed` entry). Each goes through `send_alert` in
+`backend/app/network/alerts.py`, which writes one `network_alerts` row for the Activity
+entry, sent or not. Rules, in order (module docstring has the detail):
+
+1. First scan (no earlier `ok` check): not sent, "Found by the first scan".
+2. The first `ok` check after a `monitor_off` period: Up and Down are not sent; one chat
+   message of kind `summary` lists what that check found changed and links to the period's
+   `no_data` entry (R21). New-device and rejoin alerts still go out.
+3. Muted device: not sent, "No alert. Muted until <time>." (R39).
+4. Rejoin with `alert_on_not_recognized_rejoin` off: not sent.
+5. Repeated outages (R22): count the device's `down` periods that started in the trailing
+   60 minutes. The Down that first takes the count over `repeated_outage_limit` sends one
+   alert of kind `repeated` with the count; every Down and Up after it is not sent while the
+   count stays over.
+
+A sent alert is a `chat_messages` row (kind `alert`) and an HTTPS POST to `ntfy_topic_url`
+through the `Notifier` interface (`backend/app/network/notifier.py`); a refused or missing
+channel is noted in `channel_note` and does not stop the chat message. `changed_at` is when
+the check's scan began, so an alert's delay is scan plus send time (R58).
+
+Alert text holds clock times in the `TZ` environment value (`config.py`, default UTC; the
+compose files pass it through, tests force UTC).
+
+# Activity
+
+`backend/app/network/activity.py`: `GET network/activity?kind=&device=&limit=&offset=`
+(kinds `all`, `state`, `new`, `changes` — source web or chat — and `monitor`; newest first,
+404 for an unknown device) returns each entry with its alert, the restart summary time, or
+`no_alert` saying why none was considered. `POST network/alerts/{id}/false-alarm` marks a sent
+alert (409 if it was not sent; marking twice keeps the first time). The UI is
+`frontend/src/pages/Activity.tsx` with `components/ActivityWhat.tsx` and `AlertCell.tsx`.
 
 # Environments
 

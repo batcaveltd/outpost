@@ -4,7 +4,7 @@ okf_version: "0.2"
 
 # Architecture
 
-* [outpost architecture](architecture.md) - Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, and which modules serve devices, uptime and Review?
+* [outpost architecture](architecture.md) - Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, and how are alerts decided, sent to chat and ntfy, and shown in Activity?
 
 # Reference
 

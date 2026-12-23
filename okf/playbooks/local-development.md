@@ -35,6 +35,13 @@ down-after time), change its `"ip_address"` to record an IP change, add an entry
 New device, or set the router's entry to `false` to get a No data period. Follow it with
 `docker compose logs -f monitor` and `make psql`.
 
+Alerts from these changes appear in Activity and as `chat_messages` rows. They reach a phone
+only once an ntfy topic URL is set in Settings (subscribe to the same topic in the ntfy
+app); without one, each alert notes "no notification channel is set". The seed also writes
+Activity history (the printer's Down alert, a web change, a restart summary) while no web or
+chat change exists. Clock times in alert text use `TZ` (default UTC):
+`TZ=America/New_York make up`.
+
 To see the first-run range page, clear the range: `make psql`, then
 `DELETE FROM network_settings WHERE key = 'network_range';`. The header then says it is
 waiting, and links to `/range`.
