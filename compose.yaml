@@ -13,6 +13,9 @@ x-backend-env: &backend-env
   DATABASE_URL: postgresql+psycopg://outpost:dev-only-password@db:5432/outpost
   # Private ranges: the host, the compose network, and the home LAN.
   ALLOWED_CLIENT_NETWORKS: 127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7
+  # The home's time zone, for clock times in alert text, e.g. TZ=America/New_York make up.
+  # Tests set UTC for themselves.
+  TZ: ${TZ:-UTC}
 
 services:
   db:

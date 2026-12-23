@@ -3,6 +3,7 @@
 from functools import lru_cache
 from ipaddress import IPv4Network, IPv6Network, ip_network
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings
@@ -34,6 +35,14 @@ class Settings(BaseSettings):
     fake_network_file: str = "dev/fake_network.json"
     # Where the monitor reads its own interface, range and gateway.
     route_table_file: str = "/proc/net/route"
+    # The home's time zone (`TZ`), for the clock times written into alert text (R52).
+    tz: str = "UTC"
+
+    @field_validator("tz")
+    @classmethod
+    def _known_zone(cls, value: str) -> str:
+        ZoneInfo(value)
+        return value
 
     @field_validator("allowed_client_networks", "trusted_proxy_networks")
     @classmethod

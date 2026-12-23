@@ -42,7 +42,10 @@ ACTIVITY_KINDS = (
     "device_not_recognized",
     "device_muted",
     "device_removed",
+    # A Not recognized device back after more than its down-after time (migration 0006).
+    "device_rejoined",
 )
+ALERT_KINDS = ("down", "up", "new_device", "rejoin", "repeated")
 ACTIVITY_SOURCES = ("monitor", "web", "chat")
 
 
@@ -244,4 +247,55 @@ class Activity(Base):
     source: Mapped[str] = mapped_column(String(16))
     before: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     after: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Alert(Base):
+    """An alert considered for one Activity entry: sent, or not sent with the reason (R58).
+
+    Migration `0006` creates the table and mirrors these invariants.
+    """
+
+    __tablename__ = "network_alerts"
+    __table_args__ = (
+        UniqueConstraint("activity_id", name="network_alerts_activity_id_key"),
+        CheckConstraint(_in("kind", ALERT_KINDS), name="network_alerts_kind"),
+        CheckConstraint(
+            "(sent_at IS NULL) <> (reason_not_sent IS NULL)", name="network_alerts_sent_or_reason"
+        ),
+        CheckConstraint(
+            "channel_posted_at IS NULL OR sent_at IS NOT NULL", name="network_alerts_posted_if_sent"
+        ),
+        CheckConstraint(
+            "false_alarm_at IS NULL OR sent_at IS NOT NULL",
+            name="network_alerts_false_alarm_if_sent",
+        ),
+        CheckConstraint(
+            "(kind = 'repeated') = (combined_count IS NOT NULL)",
+            name="network_alerts_combined_count",
+        ),
+        CheckConstraint(
+            "combined_count IS NULL OR combined_count >= 2", name="network_alerts_count"
+        ),
+        Index("ix_network_alerts_sent_at", "sent_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    activity_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("network_activity.id", ondelete="CASCADE")
+    )
+    kind: Mapped[str] = mapped_column(String(16))
+    # What the alert says (R52), whether or not it was sent.
+    text: Mapped[str] = mapped_column(Text)
+    # The change it is about: when the device counted as down, came back or joined.
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # When it went to chat; null when it was not sent.
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reason_not_sent: Mapped[str | None] = mapped_column(Text)
+    # When the notification channel accepted it; `channel_note` says why it did not.
+    channel_posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    channel_note: Mapped[str | None] = mapped_column(Text)
+    # Outages in the trailing 60 minutes, for a combined alert (R22).
+    combined_count: Mapped[int | None] = mapped_column(Integer)
+    false_alarm_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

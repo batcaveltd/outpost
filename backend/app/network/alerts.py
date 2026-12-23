@@ -1,0 +1,334 @@
+"""Alerts: what they say (R52), whether they are sent (R21, R22, R39), and where (R51).
+
+`send_alert` is the one place an alert is decided. It writes a `network_alerts` row for the
+Activity entry either way: sent, with a chat message and a post to the notification
+channel, or not sent, with the reason Activity shows (R58). The rules, in order:
+
+1. The first scan sends nothing (R1).
+2. Up and Down changes found by the first check after the monitor was off send nothing; the
+   restart summary in chat lists them instead (R21).
+3. A muted device sends nothing: "No alert. Muted until <time>." (R39).
+4. A Not recognized device's return sends nothing while that setting is off (R31).
+5. Down and Up for a device over the repeated-outage limit are combined (R22, below).
+
+Repeated outages count a device's outages that started in the trailing 60 minutes,
+including the one starting now. The Down that takes the count over the limit sends one
+combined alert with the count instead of its Down alert. Every Down and Up after it sends
+nothing while the count stays over the limit.
+"""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from functools import lru_cache
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.chat.models import ChatMessage
+from app.config import get_settings
+from app.network.models import Activity, Alert, Device, StatePeriod
+from app.network.notifier import Notifier, NotifierError, NtfyNotifier
+from app.network.settings import NetworkSettings
+
+REPEAT_WINDOW = timedelta(minutes=60)
+
+NOT_SENT_FIRST_SCAN = "No alert. Found by the first scan."
+NOT_SENT_RESTART = (
+    "No alert. It changed while the monitor was off; see the restart summary in chat."
+)
+NOT_SENT_REJOIN_OFF = "No alert. Alerts for Not recognized devices rejoining are off in Settings."
+CHANNEL_OFF = "Not posted: phone notifications are off in Settings."
+CHANNEL_UNSET = "Not posted: no notification channel is set in Settings."
+
+
+@lru_cache
+def default_notifier() -> Notifier:
+    return NtfyNotifier()
+
+
+@dataclass(frozen=True)
+class AlertRules:
+    """What one check knows that decides its alerts."""
+
+    settings: NetworkSettings
+    notifier: Notifier
+    # Nothing alerts on the first scan.
+    first_scan: bool = False
+    # The first check after a heartbeat gap: Up and Down go to the restart summary.
+    after_restart: bool = False
+    # When the check's scan saw the change; an alert's delay counts from here (R58).
+    observed_at: datetime | None = None
+
+
+# --- Words -----------------------------------------------------------------------------------
+
+
+def local(at: datetime) -> datetime:
+    return at.astimezone(ZoneInfo(get_settings().tz))
+
+
+def clock(at: datetime) -> str:
+    """6:49 PM, in the home's time zone."""
+    return local(at).strftime("%I:%M %p").lstrip("0")
+
+
+def clock_on(at: datetime, now: datetime) -> str:
+    """6:49 PM today, or Dec 24, 6:49 PM on another day."""
+    if local(at).date() == local(now).date():
+        return clock(at)
+    return f"{local(at).strftime('%b')} {local(at).day}, {clock(at)}"
+
+
+def length(span: timedelta) -> str:
+    """47 minutes; 3 hours 12 minutes; 2 days 4 hours."""
+    minutes = max(1, round(span.total_seconds() / 60))
+
+    def unit(count: int, word: str) -> str:
+        return f"{count} {word}{'s' if count != 1 else ''}"
+
+    if minutes < 60:
+        return unit(minutes, "minute")
+    hours, rest = divmod(minutes, 60)
+    if hours < 24:
+        return unit(hours, "hour") + (f" {unit(rest, 'minute')}" if rest else "")
+    days, hours = divmod(hours, 24)
+    return unit(days, "day") + (f" {unit(hours, 'hour')}" if hours else "")
+
+
+def muted_reason(device: Device, now: datetime) -> str | None:
+    if device.muted_until is None or device.muted_until <= now:
+        return None
+    return f"No alert. Muted until {clock_on(device.muted_until, now)}."
+
+
+# --- Sending ---------------------------------------------------------------------------------
+
+
+def send_alert(
+    session: Session,
+    rules: AlertRules,
+    entry: Activity,
+    kind: str,
+    text: str,
+    changed_at: datetime,
+    now: datetime,
+    device: Device | None = None,
+    reason_not_sent: str | None = None,
+    combined_count: int | None = None,
+) -> Alert:
+    """Send an alert about `entry`, or record why it was not sent.
+
+    A reason the caller already found (the repeat or restart rule) is kept; otherwise the
+    first-scan and mute rules decide. A sent alert is stored as a chat message and posted to
+    the notification channel in settings. A channel failure is recorded on the alert and
+    does not stop the chat message.
+    """
+    if reason_not_sent is None and rules.first_scan:
+        reason_not_sent = NOT_SENT_FIRST_SCAN
+    if device is not None and (muted := muted_reason(device, now)) is not None:
+        reason_not_sent = muted
+    alert = Alert(
+        activity_id=entry.id,
+        kind=kind,
+        text=text,
+        # The scan that saw the change, when the check says when that was.
+        changed_at=rules.observed_at or changed_at,
+        combined_count=combined_count,
+    )
+    if reason_not_sent is not None:
+        alert.reason_not_sent = reason_not_sent
+        session.add(alert)
+        session.flush()
+        return alert
+    alert.sent_at = now
+    session.add(alert)
+    session.flush()
+    session.add(ChatMessage(at=now, author="outpost", kind="alert", text=text, alert_id=alert.id))
+    _post(rules, alert, now)
+    session.flush()
+    return alert
+
+
+def _post(rules: AlertRules, alert: Alert, now: datetime) -> None:
+    settings = rules.settings
+    if not settings.phone_notifications:
+        alert.channel_note = CHANNEL_OFF
+    elif settings.ntfy_topic_url is None:
+        alert.channel_note = CHANNEL_UNSET
+    else:
+        title, _, _ = alert.text.partition(". ")
+        try:
+            rules.notifier.post(settings.ntfy_topic_url, title.rstrip("."), alert.text)
+        except NotifierError as error:
+            alert.channel_note = f"Not posted: {error}."
+        else:
+            alert.channel_posted_at = now
+
+
+# --- The alerts a check raises -----------------------------------------------------------------
+
+
+def outages_in_window(session: Session, device: Device, now: datetime) -> int:
+    session.flush()
+    return (
+        session.scalar(
+            select(func.count())
+            .select_from(StatePeriod)
+            .where(
+                StatePeriod.device_id == device.id,
+                StatePeriod.state == "down",
+                StatePeriod.started_at > now - REPEAT_WINDOW,
+            )
+        )
+        or 0
+    )
+
+
+def _over_limit_reason(count: int, limit: int) -> str:
+    return (
+        f"No alert. {count} outages in the last 60 minutes; alerts for it are combined "
+        f"until that is back at {limit}."
+    )
+
+
+def alert_down(
+    session: Session,
+    rules: AlertRules,
+    device: Device,
+    entry: Activity,
+    outage_start: datetime,
+    now: datetime,
+) -> Alert:
+    name = device.name or "Unnamed device"
+    limit = rules.settings.repeated_outage_limit
+    count = outages_in_window(session, device, now)
+    reason = NOT_SENT_RESTART if rules.after_restart else None
+    if count > limit and count - 1 > limit:
+        reason = reason or _over_limit_reason(count, limit)
+    elif count > limit:
+        return send_alert(
+            session,
+            rules,
+            entry,
+            "repeated",
+            f"{name} has gone down {count} times in the last 60 minutes. It stopped answering "
+            f"again at {clock(outage_start)}. No separate up or down alerts for it until that "
+            f"is back at {limit}.",
+            entry.at,
+            now,
+            device,
+            reason,
+            combined_count=count,
+        )
+    return send_alert(
+        session,
+        rules,
+        entry,
+        "down",
+        f"{name} is down. It stopped answering at {clock(outage_start)}.",
+        entry.at,
+        now,
+        device,
+        reason,
+    )
+
+
+def alert_up(
+    session: Session,
+    rules: AlertRules,
+    device: Device,
+    entry: Activity,
+    outage_start: datetime,
+    now: datetime,
+) -> Alert:
+    name = device.name or "Unnamed device"
+    limit = rules.settings.repeated_outage_limit
+    count = outages_in_window(session, device, now)
+    reason = NOT_SENT_RESTART if rules.after_restart else None
+    if count > limit:
+        reason = reason or _over_limit_reason(count, limit)
+    return send_alert(
+        session,
+        rules,
+        entry,
+        "up",
+        f"{name} is back up. It was down for {length(entry.at - outage_start)}, "
+        f"from {clock_on(outage_start, now)}.",
+        entry.at,
+        now,
+        device,
+        reason,
+    )
+
+
+def alert_new_device(
+    session: Session,
+    rules: AlertRules,
+    device: Device,
+    entry: Activity,
+    maker: str | None,
+    reported_name: str | None,
+    ip_address: str,
+    now: datetime,
+) -> Alert:
+    return send_alert(
+        session,
+        rules,
+        entry,
+        "new_device",
+        f"A new device joined at {clock(entry.at)}. Maker: {maker or 'Unknown'}. "
+        f"It reports itself as {reported_name or 'Unknown'}, at {ip_address}.",
+        entry.at,
+        now,
+        device,
+    )
+
+
+def alert_rejoin(
+    session: Session,
+    rules: AlertRules,
+    device: Device,
+    entry: Activity,
+    ip_address: str,
+    away_for: timedelta,
+    now: datetime,
+) -> Alert:
+    name = device.name or "Unnamed device"
+    reason = None if rules.settings.alert_on_not_recognized_rejoin else NOT_SENT_REJOIN_OFF
+    return send_alert(
+        session,
+        rules,
+        entry,
+        "rejoin",
+        f"{name}, a device you marked Not recognized, rejoined at {ip_address} at "
+        f"{clock(entry.at)}. It had been away for {length(away_for)}.",
+        entry.at,
+        now,
+        device,
+        reason,
+    )
+
+
+def restart_summary(
+    session: Session, off_entry: Activity, off_for: timedelta, changes: list[str], now: datetime
+) -> ChatMessage:
+    """One chat message about a restart (R21). Not an alert: never posted to the channel."""
+    if changes:
+        devices = f"{len(changes)} device{'s' if len(changes) != 1 else ''}"
+        found = f"On restart, {devices} had changed: {'; '.join(sorted(changes))}."
+    else:
+        found = "On restart, nothing had changed."
+    message = ChatMessage(
+        at=now,
+        author="outpost",
+        kind="summary",
+        text=(
+            f"The monitor was off for {length(off_for)}, until {clock(now)}. No up or down "
+            f"alerts were sent for that time. {found}"
+        ),
+        activity_id=off_entry.id,
+    )
+    session.add(message)
+    session.flush()
+    return message

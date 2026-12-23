@@ -18,6 +18,8 @@ TEST_DB = f"{DEV_URL.database}_test"
 # Must happen before anything imports the app: settings are read once.
 os.environ["DATABASE_URL"] = DEV_URL.set(database=TEST_DB).render_as_string(hide_password=False)
 os.environ["DEV_SEED"] = "false"
+# Alert text holds clock times; tests expect them in UTC whatever the stack's TZ is.
+os.environ["TZ"] = "UTC"
 os.environ.pop("ALLOWED_CLIENT_NETWORKS", None)
 os.environ.pop("TRUSTED_PROXY_NETWORKS", None)
 
