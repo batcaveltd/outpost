@@ -2,7 +2,7 @@
 type: Work Order
 id: WO-0003
 title: Build the Overview, Devices, Device and Review screens
-status: planned
+status: proven
 branch: wo/0003-build-the-overview-devices-device-and-review-scr
 kind: feature
 prd: PRD-0001

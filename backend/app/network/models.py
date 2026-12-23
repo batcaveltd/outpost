@@ -30,7 +30,19 @@ REVIEW_STATES = ("new", "kept", "not_recognized")
 DEVICE_STATES = ("up", "down", "online", "away")
 CHECK_OUTCOMES = ("ok", "gateway_silent")
 NO_DATA_REASONS = ("monitor_off", "gateway_silent")
-ACTIVITY_KINDS = ("device_new", "ip_changed", "state_changed", "no_data")
+ACTIVITY_KINDS = (
+    "device_new",
+    "ip_changed",
+    "state_changed",
+    "no_data",
+    # Changes Chris makes (migration 0005).
+    "device_kept",
+    "device_changed",
+    "device_merged",
+    "device_not_recognized",
+    "device_muted",
+    "device_removed",
+)
 ACTIVITY_SOURCES = ("monitor", "web", "chat")
 
 
@@ -221,7 +233,7 @@ class Activity(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    kind: Mapped[str] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(32), index=True)
     device_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("network_devices.id", ondelete="CASCADE"), index=True
     )

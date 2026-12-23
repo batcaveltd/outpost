@@ -39,7 +39,7 @@ it("lists no other module", () => {
   expect(within(header).queryByRole("button", { name: /module/i })).toBeNull();
   expect(within(header).queryByRole("listbox")).toBeNull();
   const links = within(screen.getByRole("navigation", { name: "Network" })).getAllByRole("link");
-  expect(links.map((link) => link.textContent)).toEqual(["Overview", "Settings"]);
+  expect(links.map((link) => link.textContent)).toEqual(["Overview", "Devices", "Review", "Settings"]);
 });
 
 it("marks the current page", () => {

@@ -3,7 +3,10 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { type AuthState, getAuthState, messageOf, signOut } from "./api";
 import { Header } from "./components/Header";
 import { ConfirmRange } from "./pages/ConfirmRange";
+import { Device } from "./pages/Device";
+import { Devices } from "./pages/Devices";
 import { Overview } from "./pages/Overview";
+import { Review } from "./pages/Review";
 import { SetPassword } from "./pages/SetPassword";
 import { Settings } from "./pages/Settings";
 import { SignIn } from "./pages/SignIn";
@@ -56,6 +59,9 @@ export function App() {
     <BrowserRouter>
       <Header onSignOut={handleSignOut} monitorRefresh={monitorRefresh} />
       <Routes>
+        <Route path="/devices" element={<Devices />} />
+        <Route path="/devices/:id" element={<Device />} />
+        <Route path="/review" element={<Review />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/range" element={<ConfirmRange onConfirmed={() => setMonitorRefresh((n) => n + 1)} />} />
         <Route path="*" element={<Overview />} />
