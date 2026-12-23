@@ -104,6 +104,11 @@ export async function listActivity(
   return parseActivityPage(await request("GET", `${BASE}/activity?${params.toString()}`));
 }
 
+/** Send test (R55): a test alert in chat and on the notification channel. */
+export async function sendTestAlert(): Promise<AlertInfo> {
+  return parseAlert(rec(await request("POST", `${BASE}/alerts/test`), "alert"));
+}
+
 /** Mark a sent alert a false alarm (R59). */
 export async function markFalseAlarm(alertId: string): Promise<AlertInfo> {
   const body = await request("POST", `${BASE}/alerts/${encodeURIComponent(alertId)}/false-alarm`);

@@ -18,6 +18,18 @@ export function duration(minutes: number): string {
   return rest === 0 ? plural(days, "day") : `${plural(days, "day")} ${rest} h`;
 }
 
+/** 41 s; 3 min 20 s; 2 h 5 min. */
+export function seconds(value: number): string {
+  const total = Math.max(0, Math.round(value));
+  if (total < 60) return `${total} s`;
+  if (total < 3600) {
+    const rest = total % 60;
+    const minutes = Math.floor(total / 60);
+    return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;
+  }
+  return duration(total / 60);
+}
+
 export function minutesSince(iso: string, now: number = Date.now()): number {
   return (now - Date.parse(iso)) / 60_000;
 }
