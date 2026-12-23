@@ -1,0 +1,11 @@
+{$SITE_ADDRESS::80} {
+	@api path /api/* /healthz
+	handle @api {
+		reverse_proxy {$API_UPSTREAM:api:8000}
+	}
+	handle {
+		root * /srv/www
+		try_files {path} /index.html
+		file_server
+	}
+}

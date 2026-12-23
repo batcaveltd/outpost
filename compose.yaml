@@ -1,0 +1,84 @@
+# Local development. Source is bind-mounted, so edits apply immediately: uvicorn reloads
+# the API and Vite hot-swaps the UI. Images, language versions, and locked dependencies
+# are the same ones the `prod` targets ship.
+#
+# Host ports default to 8003 (API) and 5176 (UI), because other projects on the development
+# machine hold 8000-8002 and 5173-5175. factory.toml [urls] names the same ports. Set
+# API_PORT / WEB_PORT to move them when another stack holds those; the Makefile's `health`
+# target reads the same variables.
+name: outpost
+
+x-backend-env: &backend-env
+  APP_NAME: outpost
+  DATABASE_URL: postgresql+psycopg://outpost:dev-only-password@db:5432/outpost
+  # Private ranges: the host, the compose network, and the home LAN.
+  ALLOWED_CLIENT_NETWORKS: 127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7
+
+services:
+  db:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: outpost
+      POSTGRES_PASSWORD: dev-only-password   # local development only; production reads DATABASE_URL
+      POSTGRES_DB: outpost
+    volumes:
+      - db-data:/var/lib/postgresql   # postgres 18+ keeps its data one level up from .../data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U outpost -d outpost"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: { context: backend, target: dev }
+    environment:
+      <<: *backend-env
+      DEV_SEED: "true"   # sets the dev password `outpost-dev`; never set in production
+    volumes:
+      - ./backend:/srv/backend
+    ports: ["127.0.0.1:${API_PORT:-8003}:8000"]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+  monitor:
+    build: { context: backend, target: dev }
+    command: ["python", "-m", "app.network.monitor"]
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./backend:/srv/backend
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.network.monitor", "--healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  web:
+    build: { context: frontend, target: dev }
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    volumes:
+      - ./frontend:/srv/frontend
+      - web-node-modules:/srv/frontend/node_modules
+    ports: ["127.0.0.1:${WEB_PORT:-5176}:5173"]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      # 127.0.0.1, not localhost: in alpine, localhost resolves to ::1 first and Vite listens on IPv4.
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5173/"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 60s
+
+volumes:
+  db-data:
+  web-node-modules:

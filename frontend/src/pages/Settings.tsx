@@ -1,0 +1,334 @@
+import { type FormEvent, useEffect, useState } from "react";
+import { ApiError, getSettings, messageOf, type NetworkSettings, saveSettings, type SettingsUpdate } from "../api";
+import { ChangePassword } from "../components/ChangePassword";
+
+/** Every value as the form holds it: numbers and times as typed, so a bad entry reaches the API's 422. */
+type Form = {
+  networkRange: string;
+  checkInterval: string;
+  downAfter: string;
+  repeatedOutageLimit: string;
+  watchNewDevices: boolean;
+  alertOnRejoin: boolean;
+  phoneNotifications: boolean;
+  ntfyTopicUrl: string;
+  quietHoursOn: boolean;
+  quietStart: string;
+  quietEnd: string;
+  chatEnabled: boolean;
+  retentionMonths: string;
+};
+
+function toForm(values: NetworkSettings): Form {
+  return {
+    networkRange: values.network_range ?? "",
+    checkInterval: String(values.check_interval_seconds),
+    downAfter: String(values.down_after_minutes),
+    repeatedOutageLimit: String(values.repeated_outage_limit),
+    watchNewDevices: values.watch_new_devices,
+    alertOnRejoin: values.alert_on_not_recognized_rejoin,
+    phoneNotifications: values.phone_notifications,
+    ntfyTopicUrl: values.ntfy_topic_url ?? "",
+    quietHoursOn: values.quiet_hours !== null,
+    quietStart: values.quiet_hours?.start.slice(0, 5) ?? "23:00",
+    quietEnd: values.quiet_hours?.end.slice(0, 5) ?? "07:00",
+    chatEnabled: values.chat_enabled,
+    retentionMonths: String(values.retention_months),
+  };
+}
+
+/** A blank or non-numeric entry is sent as typed so the API names the field in its 422. */
+function number(text: string): number | string {
+  const value = Number(text);
+  return text.trim() !== "" && Number.isInteger(value) ? value : text;
+}
+
+function toUpdate(form: Form): SettingsUpdate {
+  return {
+    network_range: form.networkRange.trim() === "" ? null : form.networkRange.trim(),
+    check_interval_seconds: number(form.checkInterval),
+    down_after_minutes: number(form.downAfter),
+    repeated_outage_limit: number(form.repeatedOutageLimit),
+    watch_new_devices: form.watchNewDevices,
+    alert_on_not_recognized_rejoin: form.alertOnRejoin,
+    phone_notifications: form.phoneNotifications,
+    ntfy_topic_url: form.ntfyTopicUrl.trim() === "" ? null : form.ntfyTopicUrl.trim(),
+    quiet_hours: form.quietHoursOn ? { start: form.quietStart, end: form.quietEnd } : null,
+    chat_enabled: form.chatEnabled,
+    retention_months: number(form.retentionMonths),
+  };
+}
+
+type Save = { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "failed"; messages: string[] };
+
+export function Settings() {
+  const [form, setForm] = useState<Form | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [save, setSave] = useState<Save>({ kind: "idle" });
+
+  useEffect(() => {
+    let live = true;
+    getSettings()
+      .then((read) => live && setForm(toForm(read.values)))
+      .catch((cause: unknown) => live && setLoadError(messageOf(cause)));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  if (loadError) {
+    return (
+      <main className="narrow">
+        <h1>Settings</h1>
+        <p role="alert">Settings could not be loaded: {loadError}</p>
+      </main>
+    );
+  }
+  if (!form) {
+    return (
+      <main className="narrow">
+        <h1>Settings</h1>
+        <p className="muted" role="status" aria-live="polite">
+          Loading settings…
+        </p>
+      </main>
+    );
+  }
+
+  function set<K extends keyof Form>(key: K, value: Form[K]) {
+    setForm((current) => (current ? { ...current, [key]: value } : current));
+    setSave({ kind: "idle" });
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!form) return;
+    setSave({ kind: "saving" });
+    try {
+      const read = await saveSettings(toUpdate(form));
+      setForm(toForm(read.values));
+      setSave({ kind: "saved" });
+    } catch (cause: unknown) {
+      const messages = cause instanceof ApiError && cause.messages.length > 0 ? cause.messages : [messageOf(cause)];
+      setSave({ kind: "failed", messages });
+    }
+  }
+
+  return (
+    <main className="narrow">
+      <div className="actions">
+        <h1>Settings</h1>
+        <span className="muted">Network module</span>
+      </div>
+      <form onSubmit={submit} aria-label="Settings" style={{ display: "contents" }}>
+        <div className="row">
+          <section className="card" aria-labelledby="s-network">
+            <h2 id="s-network">Network</h2>
+            <div className="field">
+              <label htmlFor="network-range">Network range</label>
+              <input
+                id="network-range"
+                type="text"
+                className="mono"
+                placeholder="Not confirmed yet"
+                value={form.networkRange}
+                onChange={(e) => set("networkRange", e.target.value)}
+              />
+              <span className="small muted">Nothing is scanned until the range is confirmed.</span>
+            </div>
+            <div className="field">
+              <label htmlFor="check-interval">Check every</label>
+              <span className="unit">
+                <input
+                  id="check-interval"
+                  type="number"
+                  value={form.checkInterval}
+                  onChange={(e) => set("checkInterval", e.target.value)}
+                />
+                seconds
+              </span>
+              <span className="small muted">Each check looks at every known device and looks for new ones.</span>
+            </div>
+          </section>
+          <section className="card" aria-labelledby="s-updown">
+            <h2 id="s-updown">Up and down</h2>
+            <div className="field">
+              <label htmlFor="down-after">Down after</label>
+              <span className="unit">
+                <input
+                  id="down-after"
+                  type="number"
+                  value={form.downAfter}
+                  onChange={(e) => set("downAfter", e.target.value)}
+                />
+                minutes
+              </span>
+              <span className="small muted">The default. A device can have its own value.</span>
+            </div>
+            <div className="field">
+              <label htmlFor="repeated-outages">Repeated outages</label>
+              <span className="unit">
+                After
+                <input
+                  id="repeated-outages"
+                  type="number"
+                  value={form.repeatedOutageLimit}
+                  onChange={(e) => set("repeatedOutageLimit", e.target.value)}
+                />
+                in an hour, send one combined alert
+              </span>
+              <span className="small muted">Stops a device that keeps dropping from filling your phone.</span>
+            </div>
+          </section>
+        </div>
+        <div className="row">
+          <section className="card" aria-labelledby="s-new">
+            <h2 id="s-new">New devices</h2>
+            <div className="field">
+              <span className="label">Watching</span>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={form.watchNewDevices}
+                  onChange={(e) => set("watchNewDevices", e.target.checked)}
+                />
+                Watch new devices before I name them
+              </label>
+              <span className="small muted">Off: a new device is only watched after you keep it.</span>
+            </div>
+            <div className="field">
+              <span className="label">Not recognized</span>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={form.alertOnRejoin}
+                  onChange={(e) => set("alertOnRejoin", e.target.checked)}
+                />
+                Alert me each time a device I did not recognize rejoins
+              </label>
+            </div>
+          </section>
+          <section className="card" aria-labelledby="s-alerts">
+            <h2 id="s-alerts">Alerts</h2>
+            <div className="field">
+              <span className="label">Send alerts to</span>
+              <label className="toggle">
+                <input type="checkbox" checked disabled />
+                Chat (always on)
+              </label>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={form.phoneNotifications}
+                  onChange={(e) => set("phoneNotifications", e.target.checked)}
+                />
+                A notification on my phone
+              </label>
+            </div>
+            <div className="field">
+              <label htmlFor="ntfy-url">ntfy topic URL</label>
+              <input
+                id="ntfy-url"
+                type="url"
+                placeholder="https://ntfy.sh/your-topic"
+                value={form.ntfyTopicUrl}
+                onChange={(e) => set("ntfyTopicUrl", e.target.value)}
+              />
+              <span className="small muted">Subscribe to this topic in the ntfy app on your phone.</span>
+            </div>
+            <div className="field">
+              <span className="label">Quiet hours</span>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={form.quietHoursOn}
+                  onChange={(e) => set("quietHoursOn", e.target.checked)}
+                />
+                Quiet hours
+              </label>
+              {form.quietHoursOn && (
+                <span className="unit">
+                  <label htmlFor="quiet-start" className="small">
+                    From
+                  </label>
+                  <input
+                    id="quiet-start"
+                    type="time"
+                    value={form.quietStart}
+                    onChange={(e) => set("quietStart", e.target.value)}
+                  />
+                  <label htmlFor="quiet-end" className="small">
+                    to
+                  </label>
+                  <input
+                    id="quiet-end"
+                    type="time"
+                    value={form.quietEnd}
+                    onChange={(e) => set("quietEnd", e.target.value)}
+                  />
+                </span>
+              )}
+              <span className="small muted">Alerts still land in chat. Your phone gets one summary when they end.</span>
+            </div>
+          </section>
+        </div>
+        <div className="row">
+          <section className="card" aria-labelledby="s-chat">
+            <h2 id="s-chat">Chat</h2>
+            <div className="field">
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={form.chatEnabled}
+                  onChange={(e) => set("chatEnabled", e.target.checked)}
+                />
+                Chat is on
+              </label>
+            </div>
+            <p className="small muted">
+              To answer you, chat sends your question and the device and activity records it needs to a language
+              model that runs on this machine. With chat off, every screen and action here still works.
+            </p>
+          </section>
+          <section className="card" aria-labelledby="s-records">
+            <h2 id="s-records">Records</h2>
+            <div className="field">
+              <label htmlFor="retention">Keep history for</label>
+              <span className="unit">
+                <input
+                  id="retention"
+                  type="number"
+                  value={form.retentionMonths}
+                  onChange={(e) => set("retentionMonths", e.target.value)}
+                />
+                months
+              </span>
+              <span className="small muted">Older checks and activity are deleted.</span>
+            </div>
+          </section>
+        </div>
+        {save.kind === "failed" && (
+          <div role="alert">
+            Settings were not saved:
+            <ul>
+              {save.messages.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {save.kind === "saved" && <p role="status">Settings saved.</p>}
+        <button type="submit" className="primary" disabled={save.kind === "saving"}>
+          {save.kind === "saving" ? "Saving…" : "Save settings"}
+        </button>
+      </form>
+      <section className="card" aria-labelledby="s-sign-in">
+        <h2 id="s-sign-in">Sign-in</h2>
+        <p className="small" style={{ marginBottom: 12 }}>
+          Signed in. This site answers only on the home network.
+        </p>
+        <ChangePassword />
+      </section>
+    </main>
+  );
+}
