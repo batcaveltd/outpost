@@ -23,6 +23,9 @@ export function Header({ onSignOut, monitorRefresh = 0 }: Props) {
         <NavLink to="/review" className={linkClass}>
           Review
         </NavLink>
+        <NavLink to="/activity" className={linkClass}>
+          Activity
+        </NavLink>
         <NavLink to="/settings" className={linkClass}>
           Settings
         </NavLink>

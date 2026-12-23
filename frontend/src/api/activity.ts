@@ -1,0 +1,107 @@
+import { request } from "./client";
+import { type Json, bool, list, num, numOrNull, rec, str, strOrNull } from "./parse";
+
+export const ACTIVITY_FILTERS = ["all", "state", "new", "changes", "monitor"] as const;
+export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number];
+
+export type AlertInfo = {
+  id: string;
+  kind: string;
+  text: string;
+  changedAt: string;
+  sentAt: string | null;
+  delaySeconds: number | null;
+  reasonNotSent: string | null;
+  channelPostedAt: string | null;
+  channelNote: string | null;
+  combinedCount: number | null;
+  falseAlarmAt: string | null;
+};
+
+export type ActivityEntry = {
+  id: string;
+  at: string;
+  kind: string;
+  deviceId: string | null;
+  deviceName: string | null;
+  detail: string;
+  source: "monitor" | "web" | "chat";
+  /** The state a state change moved to, when there is one. */
+  state: string | null;
+  alert: AlertInfo | null;
+  summaryAt: string | null;
+  noAlert: string | null;
+};
+
+export type ActivityPage = { entries: ActivityEntry[]; total: number; hasMore: boolean };
+
+function parseAlert(o: Json): AlertInfo {
+  return {
+    id: str(o, "id"),
+    kind: str(o, "kind"),
+    text: str(o, "text"),
+    changedAt: str(o, "changed_at"),
+    sentAt: strOrNull(o, "sent_at"),
+    delaySeconds: numOrNull(o, "delay_seconds"),
+    reasonNotSent: strOrNull(o, "reason_not_sent"),
+    channelPostedAt: strOrNull(o, "channel_posted_at"),
+    channelNote: strOrNull(o, "channel_note"),
+    combinedCount: numOrNull(o, "combined_count"),
+    falseAlarmAt: strOrNull(o, "false_alarm_at"),
+  };
+}
+
+function sourceOf(o: Json): ActivityEntry["source"] {
+  const value = str(o, "source");
+  return value === "web" || value === "chat" ? value : "monitor";
+}
+
+function stateOf(o: Json): string | null {
+  const after = o.after;
+  if (after === null || after === undefined) return null;
+  const state = rec(after, "after").state;
+  return typeof state === "string" ? state : null;
+}
+
+function parseEntry(o: Json): ActivityEntry {
+  return {
+    id: str(o, "id"),
+    at: str(o, "at"),
+    kind: str(o, "kind"),
+    deviceId: strOrNull(o, "device_id"),
+    deviceName: strOrNull(o, "device_name"),
+    detail: str(o, "detail"),
+    source: sourceOf(o),
+    state: stateOf(o),
+    alert: o.alert === null ? null : parseAlert(rec(o.alert, "alert")),
+    summaryAt: strOrNull(o, "summary_at"),
+    noAlert: strOrNull(o, "no_alert"),
+  };
+}
+
+export function parseActivityPage(body: unknown): ActivityPage {
+  const o = rec(body, "activity");
+  return { entries: list(o, "entries", parseEntry), total: num(o, "total"), hasMore: bool(o, "has_more") };
+}
+
+const BASE = "/api/v1/network";
+export const ACTIVITY_PAGE_SIZE = 50;
+
+export async function listActivity(
+  filter: ActivityFilter = "all",
+  deviceId: string | null = null,
+  offset = 0,
+): Promise<ActivityPage> {
+  const params = new URLSearchParams();
+  if (filter !== "all") params.set("kind", filter);
+  if (deviceId !== null) params.set("device", deviceId);
+  params.set("limit", String(ACTIVITY_PAGE_SIZE));
+  if (offset > 0) params.set("offset", String(offset));
+  return parseActivityPage(await request("GET", `${BASE}/activity?${params.toString()}`));
+}
+
+/** Mark a sent alert a false alarm (R59). */
+export async function markFalseAlarm(alertId: string): Promise<AlertInfo> {
+  const body = await request("POST", `${BASE}/alerts/${encodeURIComponent(alertId)}/false-alarm`);
+  return parseAlert(rec(body, "alert"));
+}

@@ -14,6 +14,16 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import current_account
 from app.db import get_session
+from app.network.activity import (
+    PAGE_MAX,
+    ActivityFilter,
+    ActivityPage,
+    AlertNotFound,
+    AlertNotSent,
+    AlertRead,
+    list_activity,
+    mark_false_alarm,
+)
 from app.network.checks import monitor_state
 from app.network.devices import (
     DeviceConflict,
@@ -225,3 +235,30 @@ def post_merge(
 def post_not_recognized(device_id: UUID, session: Session = Depends(get_session)) -> ReviewList:
     with device_errors():
         return mark_not_recognized(session, device_id, datetime.now(UTC), "web")
+
+
+# --- Activity and alerts (work order D) ------------------------------------------------------
+
+
+@router.get("/activity")
+def get_activity(
+    activity_filter: ActivityFilter = Query("all", alias="kind"),
+    device_id: UUID | None = Query(None, alias="device"),
+    limit: int = Query(50, ge=1, le=PAGE_MAX),
+    offset: int = Query(0, ge=0),
+    session: Session = Depends(get_session),
+) -> ActivityPage:
+    with device_errors():
+        return list_activity(session, activity_filter, device_id, limit, offset)
+
+
+@router.post("/alerts/{alert_id}/false-alarm")
+def post_false_alarm(alert_id: UUID, session: Session = Depends(get_session)) -> AlertRead:
+    try:
+        return mark_false_alarm(session, alert_id, datetime.now(UTC))
+    except AlertNotFound as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such alert") from error
+    except AlertNotSent as error:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This alert was not sent, so it cannot be a false alarm"
+        ) from error

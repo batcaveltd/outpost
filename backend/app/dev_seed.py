@@ -1,9 +1,11 @@
 """Development fixtures, loaded on `api` start when `DEV_SEED=true` (set in compose.yaml only).
 
 Idempotent: running it again changes nothing. `outpost-dev` is a dev fixture, not a secret.
-It sets the dev password, confirms the mock range, and adds the mock devices that are kept
-or marked Not recognized. The two New devices in `dev/fake_network.json` are left for the
-monitor's fake scanner to find, as it would on a real network.
+It sets the dev password, confirms the mock range, adds the mock devices that are kept
+or marked Not recognized, and adds Activity history with an alert and a restart summary
+(written while no web or chat change exists). The two New devices in
+`dev/fake_network.json` are left for the monitor's fake scanner to find, as it would on a
+real network.
 """
 
 import json
@@ -17,10 +19,20 @@ from sqlalchemy.orm import Session
 
 from app.auth.models import Account
 from app.auth.service import get_account, hash_password
+from app.chat.models import ChatMessage
 from app.config import get_settings
 from app.db import engine
+from app.network.alerts import clock
 from app.network.checks import monitor_state
-from app.network.models import Address, Device, IpHistory, StatePeriod
+from app.network.models import (
+    Activity,
+    Address,
+    Alert,
+    Device,
+    IpHistory,
+    NoDataPeriod,
+    StatePeriod,
+)
 from app.network.scanner import Host, normalize_mac
 from app.network.settings import NetworkSettingsUpdate, read_settings, update_settings
 
@@ -143,8 +155,105 @@ def seed(session: Session, now: datetime) -> bool:
         for mock in MOCK_DEVICES:
             _seed_device(session, mock, hosts[mock.hardware_address], now)
         wrote = True
+    if not session.scalar(select(exists().where(Activity.source.in_(("web", "chat"))))):
+        session.flush()
+        _seed_history(session, now)
+        wrote = True
     session.flush()
     return wrote
+
+
+def _device(session: Session, hardware_address: str) -> Device | None:
+    address = session.scalar(select(Address).where(Address.hardware_address == hardware_address))
+    return session.get(Device, address.device_id) if address is not None else None
+
+
+def _seed_history(session: Session, now: datetime) -> None:
+    """Activity as in mock 05: the printer's Down alert, the TV going Away, a change Chris
+    made in the web, and a restart with its summary in chat."""
+    printer = _device(session, "00:80:77:42:42:42")
+    if printer is not None and printer.state == "down" and printer.first_missed_at is not None:
+        counted = printer.first_missed_at + timedelta(minutes=3)
+        down = Activity(
+            at=counted,
+            kind="state_changed",
+            device_id=printer.id,
+            detail=f"Stopped answering. Counted as down at {clock(counted)}, after 3 minutes.",
+            source="monitor",
+            before={"state": "up"},
+            after={"state": "down", "since": printer.first_missed_at.isoformat()},
+        )
+        session.add(down)
+        session.flush()
+        text = f"Office printer is down. It stopped answering at {clock(printer.first_missed_at)}."
+        alert = Alert(
+            activity_id=down.id,
+            kind="down",
+            text=text,
+            changed_at=counted,
+            sent_at=counted + timedelta(seconds=9),
+            channel_note="Not posted: no notification channel is set in Settings.",
+        )
+        session.add(alert)
+        session.flush()
+        session.add(
+            ChatMessage(
+                at=alert.sent_at, author="outpost", kind="alert", text=text, alert_id=alert.id
+            )
+        )
+    tv = _device(session, "a8:23:fe:70:70:70")
+    if tv is not None and tv.first_missed_at is not None:
+        session.add(
+            Activity(
+                at=tv.first_missed_at,
+                kind="state_changed",
+                device_id=tv.id,
+                detail="Stopped answering.",
+                source="monitor",
+                before={"state": "online"},
+                after={"state": "away", "since": tv.first_missed_at.isoformat()},
+            )
+        )
+    thermostat = _device(session, "44:61:32:35:00:35")
+    if thermostat is not None:
+        session.add(
+            Activity(
+                at=now - timedelta(hours=9),
+                kind="device_changed",
+                device_id=thermostat.id,
+                detail="Thermostat: changed down after minutes.",
+                source="web",
+                before={"down_after_minutes": None},
+                after={"down_after_minutes": 10},
+            )
+        )
+    off_end = now - timedelta(days=1, hours=2)
+    off = NoDataPeriod(
+        reason="monitor_off", started_at=off_end - timedelta(minutes=22), ended_at=off_end
+    )
+    session.add(off)
+    session.flush()
+    entry = Activity(
+        at=off_end,
+        kind="no_data",
+        no_data_period_id=off.id,
+        detail="No data for 22 minutes: the monitor was off.",
+        source="monitor",
+    )
+    session.add(entry)
+    session.flush()
+    session.add(
+        ChatMessage(
+            at=off_end,
+            author="outpost",
+            kind="summary",
+            text=(
+                f"The monitor was off for 22 minutes, until {clock(off_end)}. No up or down "
+                "alerts were sent for that time. On restart, nothing had changed."
+            ),
+            activity_id=entry.id,
+        )
+    )
 
 
 def main() -> None:

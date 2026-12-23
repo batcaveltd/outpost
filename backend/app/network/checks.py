@@ -14,6 +14,10 @@ State rules (PRD R10, R13, Q10):
 - A check where the router does not answer is No data: nothing about devices is recorded,
   and a No data period stays open until the router answers again (R19). Missed checks
   before a No data period are forgotten when it ends, so no outage spans one.
+
+Alerts (rules in `alerts.py`): Down, Up, a new hardware address, and a Not recognized
+device back after more than its down-after time (R31). The first check after a heartbeat gap
+also writes the restart summary to chat (R21).
 """
 
 from dataclasses import dataclass
@@ -21,9 +25,20 @@ from datetime import datetime, timedelta
 from ipaddress import IPv4Address, IPv4Network
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
+from app.network.alerts import (
+    AlertRules,
+    alert_down,
+    alert_new_device,
+    alert_rejoin,
+    alert_up,
+    clock,
+    default_notifier,
+    length,
+    restart_summary,
+)
 from app.network.models import (
     Activity,
     Address,
@@ -34,10 +49,10 @@ from app.network.models import (
     NoDataPeriod,
     StatePeriod,
 )
+from app.network.notifier import Notifier
 from app.network.scanner import Host, ScanResult
 from app.network.settings import NetworkSettings, read_settings
 
-STATE_WORDS = {"up": "Up", "down": "Down", "online": "Online", "away": "Away"}
 NO_DATA_CAUSES = {
     "monitor_off": "the monitor was off",
     "gateway_silent": "the monitor could not reach the router",
@@ -130,31 +145,71 @@ def _record_no_data(session: Session, period: NoDataPeriod) -> None:
 # --- States ----------------------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class StateChange:
+    entry: Activity
+    # When the new state started, and when the state it replaced had started.
+    starts_at: datetime
+    previous_since: datetime | None
+
+
+def _state_detail(
+    device: Device,
+    new_state: str,
+    starts_at: datetime,
+    previous_since: datetime | None,
+    noticed_at: datetime,
+    settings: NetworkSettings,
+) -> str:
+    if new_state == "down":
+        minutes = round(down_after(device, settings).total_seconds() / 60)
+        return (
+            f"Stopped answering. Counted as down at {clock(noticed_at)}, "
+            f"after {minutes} minute{'s' if minutes != 1 else ''}."
+        )
+    if new_state == "away":
+        return "Stopped answering."
+    if device.state == "down" and previous_since is not None:
+        return f"Back up. It was down for {length(starts_at - previous_since)}."
+    return "Answering again."
+
+
 def _change_state(
-    session: Session, device: Device, new_state: str, starts_at: datetime, noticed_at: datetime
-) -> None:
+    session: Session,
+    device: Device,
+    new_state: str,
+    starts_at: datetime,
+    noticed_at: datetime,
+    settings: NetworkSettings,
+    kind: str = "state_changed",
+    detail: str | None = None,
+) -> StateChange:
     open_period = session.scalar(
         select(StatePeriod).where(
             StatePeriod.device_id == device.id, StatePeriod.ended_at.is_(None)
         )
     )
+    previous_since = None
     if open_period is not None:
+        previous_since = open_period.started_at
         starts_at = max(starts_at, open_period.started_at)
         open_period.ended_at = starts_at
         session.flush()
     session.add(StatePeriod(device_id=device.id, state=new_state, started_at=starts_at))
-    session.add(
-        Activity(
-            at=noticed_at,
-            kind="state_changed",
-            device_id=device.id,
-            detail=f"{display_name(device)} is {STATE_WORDS[new_state]}.",
-            source="monitor",
-            before={"state": device.state},
-            after={"state": new_state, "since": starts_at.isoformat()},
-        )
+    entry = Activity(
+        at=noticed_at,
+        kind=kind,
+        device_id=device.id,
+        detail=detail
+        or _state_detail(device, new_state, starts_at, previous_since, noticed_at, settings),
+        source="monitor",
+        before={"state": device.state},
+        after={"state": new_state, "since": starts_at.isoformat()},
     )
+    session.add(entry)
+    session.flush()
     device.state = new_state
+    return StateChange(entry, starts_at, previous_since)
 
 
 def down_after(device: Device, settings: NetworkSettings) -> timedelta:
@@ -162,7 +217,9 @@ def down_after(device: Device, settings: NetworkSettings) -> timedelta:
     return timedelta(minutes=minutes)
 
 
-def _new_device(session: Session, host: Host, settings: NetworkSettings, now: datetime) -> Device:
+def _new_device(
+    session: Session, host: Host, settings: NetworkSettings, now: datetime
+) -> tuple[Device, Activity]:
     watched = settings.watch_new_devices
     state = "up" if watched else "online"
     device = Device(
@@ -192,25 +249,25 @@ def _new_device(session: Session, host: Host, settings: NetworkSettings, now: da
         )
     )
     session.add(StatePeriod(device_id=device.id, state=state, started_at=now))
-    session.add(
-        Activity(
-            at=now,
-            kind="device_new",
-            device_id=device.id,
-            detail=(
-                f"A new device joined. Maker: {host.maker or 'Unknown'}. "
-                f"Reports itself as {host.reported_name or 'Unknown'}. "
-                f"IP address {host.ip_address}."
-            ),
-            source="monitor",
-            after={
-                "hardware_address": host.hardware_address,
-                "ip_address": str(host.ip_address),
-                "watched": watched,
-            },
-        )
+    entry = Activity(
+        at=now,
+        kind="device_new",
+        device_id=device.id,
+        detail=(
+            f"A new device joined. Maker: {host.maker or 'Unknown'}. "
+            f"Reports itself as {host.reported_name or 'Unknown'}. "
+            f"IP address {host.ip_address}."
+        ),
+        source="monitor",
+        after={
+            "hardware_address": host.hardware_address,
+            "ip_address": str(host.ip_address),
+            "watched": watched,
+        },
     )
-    return device
+    session.add(entry)
+    session.flush()
+    return device, entry
 
 
 def _seen_again(session: Session, address: Address, host: Host, now: datetime) -> None:
@@ -268,10 +325,40 @@ class CheckSummary:
     new_devices: int
 
 
+def _restart_to_summarize(session: Session) -> tuple[NoDataPeriod, Activity] | None:
+    """The monitor-off period that ended after the last ok check, with its Activity entry.
+
+    The first ok check after it finds what changed while the monitor was off (R21).
+    """
+    period = session.scalar(
+        select(NoDataPeriod)
+        .where(NoDataPeriod.reason == "monitor_off", NoDataPeriod.ended_at.is_not(None))
+        .order_by(NoDataPeriod.ended_at.desc())
+        .limit(1)
+    )
+    if period is None or period.ended_at is None:
+        return None
+    last_ok = session.scalar(select(func.max(Check.started_at)).where(Check.outcome == "ok"))
+    if last_ok is None or last_ok >= period.ended_at:
+        return None
+    entry = session.scalar(
+        select(Activity).where(Activity.no_data_period_id == period.id, Activity.kind == "no_data")
+    )
+    return (period, entry) if entry is not None else None
+
+
+SUMMARY_WORDS = {"up": "back up", "online": "back online", "away": "away", "down": "down"}
+
+
 def run_check(
-    session: Session, scan: ScanResult, now: datetime, started_at: datetime | None = None
+    session: Session,
+    scan: ScanResult,
+    now: datetime,
+    started_at: datetime | None = None,
+    notifier: Notifier | None = None,
 ) -> CheckSummary:
-    """Record one check whose scan started at `started_at` (default `now`) and ended `now`."""
+    """Record one check whose scan started at `started_at` (default `now`) and ended `now`,
+    and send the alerts it raises through `notifier` (default: ntfy over HTTPS)."""
     settings = read_settings(session).values
     if settings.network_range is None:
         raise RangeNotConfirmed
@@ -288,37 +375,93 @@ def run_check(
         return _finish(session, network, started_at, now, "gateway_silent", 0, 0)
     close_no_data(session, "gateway_silent", started_at)
 
+    first_scan = not session.scalar(select(exists().where(Check.outcome == "ok")))
+    restart = None if first_scan else _restart_to_summarize(session)
+    rules = AlertRules(
+        settings=settings,
+        notifier=notifier or default_notifier(),
+        first_scan=first_scan,
+        after_restart=restart is not None,
+        observed_at=started_at,
+    )
+    changes: list[str] = []
+
     addresses = {a.hardware_address: a for a in session.scalars(select(Address))}
-    answered: set[UUID] = set()
+    answered: dict[UUID, Host] = {}
     new_devices = 0
     for host in {h.hardware_address: h for h in scan.hosts}.values():
         address = addresses.get(host.hardware_address)
         if address is None:
-            device = _new_device(session, host, settings, now)
+            device, entry = _new_device(session, host, settings, now)
             new_devices += 1
+            alert_new_device(
+                session,
+                rules,
+                device,
+                entry,
+                host.maker,
+                host.reported_name,
+                str(host.ip_address),
+                now,
+            )
+            changes.append(f"a new device joined at {host.ip_address}")
         else:
             _seen_again(session, address, host, now)
             device = session.get_one(Device, address.device_id)
-        answered.add(device.id)
+        answered[device.id] = host
 
     for device in session.scalars(select(Device).order_by(Device.first_seen_at)):
+        was = device.state
         if device.id in answered:
+            away_for = now - device.last_seen_at
             device.last_seen_at = now
             device.first_missed_at = None
             target = "up" if device.watched else "online"
-            if device.state != target:
-                _change_state(session, device, target, now, now)
+            if was != target:
+                ip = str(answered[device.id].ip_address)
+                rejoin = (
+                    device.review_state == "not_recognized"
+                    and not device.watched
+                    and away_for > down_after(device, settings)
+                )
+                if rejoin:
+                    change = _change_state(
+                        session,
+                        device,
+                        target,
+                        now,
+                        now,
+                        settings,
+                        kind="device_rejoined",
+                        detail=f"A device you marked Not recognized rejoined at {ip}.",
+                    )
+                    alert_rejoin(session, rules, device, change.entry, ip, away_for, now)
+                else:
+                    change = _change_state(session, device, target, now, now, settings)
+                    if was == "down" and change.previous_since is not None:
+                        alert_up(session, rules, device, change.entry, change.previous_since, now)
+                changes.append(f"{display_name(device)} was {SUMMARY_WORDS[target]}")
         elif device.watched:
-            if device.state == "down":
+            if was == "down":
                 continue
             if device.first_missed_at is None:
                 device.first_missed_at = now
             elif now - device.last_seen_at > down_after(device, settings):
-                _change_state(session, device, "down", device.first_missed_at, now)
-        elif device.state != "away":
+                change = _change_state(
+                    session, device, "down", device.first_missed_at, now, settings
+                )
+                alert_down(session, rules, device, change.entry, change.starts_at, now)
+                changes.append(f"{display_name(device)} was down")
+        elif was != "away":
             device.first_missed_at = device.first_missed_at or now
-            _change_state(session, device, "away", now, now)
+            _change_state(session, device, "away", now, now, settings)
+            changes.append(f"{display_name(device)} was away")
         device.updated_at = now
+
+    if restart is not None:
+        period, entry = restart
+        assert period.ended_at is not None
+        restart_summary(session, entry, period.ended_at - period.started_at, changes, now)
 
     return _finish(session, network, started_at, now, "ok", len(answered), new_devices)
 

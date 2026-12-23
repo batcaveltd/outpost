@@ -3,11 +3,15 @@
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Address, IPv4Network
 
+import httpx
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.network.models import Address, Device, StatePeriod
+from app.chat.models import ChatMessage
+from app.network.checks import run_check
+from app.network.models import Address, Alert, Device, StatePeriod
+from app.network.notifier import NtfyNotifier
 from app.network.scanner import Host, ScanResult
 from app.network.settings import NetworkSettingsUpdate, update_settings
 
@@ -65,3 +69,46 @@ def confirmed(db: Session) -> Session:
     """A database whose range is confirmed as 192.168.1.0/24, with default settings."""
     configure(db, network_range="192.168.1.0/24")
     return db
+
+
+TOPIC = "https://ntfy.example/outpost-test"
+
+
+class Channel:
+    """The ntfy server, stubbed at the HTTP boundary: records each post, answers `status`."""
+
+    def __init__(self, status: int = 200) -> None:
+        self.status = status
+        self.posts: list[tuple[str, str | None, str]] = []
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        self.posts.append(
+            (str(request.url), request.headers.get("Title"), request.content.decode())
+        )
+        return httpx.Response(self.status)
+
+    @property
+    def notifier(self) -> NtfyNotifier:
+        return NtfyNotifier(httpx.Client(transport=httpx.MockTransport(self._handle)))
+
+
+@pytest.fixture
+def channel(confirmed: Session) -> Channel:
+    """A confirmed range with the ntfy topic set, and the stub that receives the posts."""
+    configure(confirmed, ntfy_topic_url=TOPIC)
+    return Channel()
+
+
+def check(db: Session, channel: Channel, seconds: float, *hosts: Host) -> None:
+    """One check at `seconds` in which the router and `hosts` answered."""
+    run_check(db, scan(*hosts), at(seconds), notifier=channel.notifier)
+
+
+def alerts(db: Session) -> list[Alert]:
+    db.flush()
+    return list(db.scalars(select(Alert).order_by(Alert.changed_at, Alert.created_at)))
+
+
+def chat(db: Session) -> list[ChatMessage]:
+    db.flush()
+    return list(db.scalars(select(ChatMessage).order_by(ChatMessage.at)))
