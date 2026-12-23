@@ -2,7 +2,7 @@
 type: Work Order
 id: WO-0005
 title: Add chat with sourced answers, device changes and Undo
-status: planned
+status: built
 branch: wo/0005-add-chat-with-sourced-answers-device-changes-and
 kind: feature
 prd: PRD-0001
