@@ -103,6 +103,20 @@ def test_a_joined_answer_links_the_activity_entries(db, use_model, signed_in):
     assert answer["sources"] == [{"label": "1 Activity entry", "link": "/activity?kind=new"}]
 
 
+def test_reasoning_the_model_sends_is_left_out_of_the_answer(db, use_model, signed_in):
+    add_device(db, "Office printer", PRINTER, "192.168.1.42", state="down")
+    use_model(
+        ScriptedModel(
+            call("list_devices", which="down"),
+            say("The tool says the printer is down.\n</think>\n\nOffice printer is down."),
+        )
+    )
+
+    _, answer = ask(signed_in, "what is down?")
+
+    assert answer["text"] == "Office printer is down."
+
+
 def test_a_turn_whose_tools_returned_no_records_cannot_answer(db, use_model, signed_in):
     add_device(db, "Office printer", PRINTER, "192.168.1.42")
     use_model(ScriptedModel(call("find_device", text="NAS"), say("The NAS used about 4 GB today.")))

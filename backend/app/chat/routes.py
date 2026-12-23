@@ -42,7 +42,7 @@ def chat_errors() -> Iterator[None]:
     except ModelUnavailable as error:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Chat is unavailable: the chat model could not be reached. Everything else works.",
+            f"Chat is unavailable: {error}. Everything else works.",
         ) from error
     except MessageNotFound as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such request") from error

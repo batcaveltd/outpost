@@ -68,6 +68,16 @@ def test_a_model_server_error_answers_503(use_model, signed_in):
     assert signed_in.post(URL, json={"text": "what is down?"}).status_code == 503
 
 
+def test_a_model_that_is_not_pulled_answers_503_saying_how_to_pull_it(use_model, signed_in):
+    # Ollama answers 404 for a model it does not have.
+    use_model(ScriptedModel(status=404))
+
+    response = signed_in.post(URL, json={"text": "what is down?"})
+
+    assert response.status_code == 503
+    assert "docker compose exec ollama ollama pull qwen3:8b" in response.json()["detail"]
+
+
 @pytest.mark.parametrize("off", ["chat_off", "unreachable"])
 def test_every_other_route_works_without_chat(off, db, use_model, signed_in):
     if off == "chat_off":

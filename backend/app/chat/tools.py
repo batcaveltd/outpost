@@ -72,10 +72,14 @@ def _error(message: str) -> Outcome:
     return Outcome({"error": message})
 
 
-@dataclass(frozen=True)
+@dataclass
 class Context:
     session: Session
     now: datetime
+    # Chris's words this turn; empty when he picked a device from a list.
+    question: str = ""
+    # What a read this turn found several devices for, and those devices.
+    ambiguous: list[tuple[str, list[Device]]] = field(default_factory=list)
 
 
 # --- Words -----------------------------------------------------------------------------------
@@ -272,6 +276,8 @@ def _matching(session: Session, text: str) -> list[Device]:
 def find_device_tool(ctx: Context, args: dict[str, Any]) -> Outcome:
     text = str(args.get("text", ""))
     devices = _matching(ctx.session, text)
+    if len(devices) > 1:
+        ctx.ambiguous.append((text, devices))
     addresses = addresses_of(ctx.session, [d.id for d in devices])
     data = {"text": text, "devices": [_device_json(d, addresses[d.id]) for d in devices]}
     return Outcome(data, [_devices_source(devices)] if devices else [])
@@ -472,6 +478,41 @@ def activity_tool(ctx: Context, args: dict[str, Any]) -> Outcome:
 # --- Write tools (R46) -----------------------------------------------------------------------
 
 
+def _matches(
+    ctx: Context, tool: str, args: dict[str, Any], query: str, devices: list[Device]
+) -> Outcome:
+    """Several devices fit: change nothing, and keep the write for when Chris picks (R48)."""
+    addresses = addresses_of(ctx.session, [d.id for d in devices])
+    return Outcome(
+        {"result": "several devices match; nothing was changed"},
+        matches={
+            "query": query,
+            "tool": tool,
+            "arguments": {k: v for k, v in args.items() if k != "device"},
+            "devices": [
+                {
+                    "id": str(d.id),
+                    "name": d.name,
+                    "ip_address": str(addresses[d.id][0].ip_address) if addresses[d.id] else None,
+                }
+                for d in devices
+            ],
+            "picked": None,
+        },
+    )
+
+
+def _named_in(ctx: Context, device: Device) -> bool:
+    """Whether Chris's own words name this device: its name, an IP or a hardware address."""
+    words = ctx.question.lower()
+    if device.name and device.name.lower() in words:
+        return True
+    return any(
+        str(a.ip_address) in words or a.hardware_address in words
+        for a in addresses_of(ctx.session, [device.id])[device.id]
+    )
+
+
 def _write(
     ctx: Context,
     tool: str,
@@ -484,27 +525,13 @@ def _write(
     if found is None:
         return _error(f'No device matches "{text}". Use find_device to look it up.')
     if isinstance(found, list):
-        addresses = addresses_of(ctx.session, [d.id for d in found])
-        return Outcome(
-            {"result": "several devices match; nothing was changed"},
-            matches={
-                "query": text,
-                "tool": tool,
-                "arguments": {k: v for k, v in args.items() if k != "device"},
-                "devices": [
-                    {
-                        "id": str(d.id),
-                        "name": d.name,
-                        "ip_address": (
-                            str(addresses[d.id][0].ip_address) if addresses[d.id] else None
-                        ),
-                    }
-                    for d in found
-                ],
-                "picked": None,
-            },
-        )
+        return _matches(ctx, tool, args, text, found)
     device = found
+    for query, candidates in ctx.ambiguous:
+        # The model found several devices for Chris's words and then picked one he did not
+        # name: that is choosing for him (R48), so he picks instead.
+        if device.id in {d.id for d in candidates} and not _named_in(ctx, device):
+            return _matches(ctx, tool, args, query, candidates)
     before = set(ctx.session.scalars(select(Activity.id).where(Activity.device_id == device.id)))
     try:
         apply(device)

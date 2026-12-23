@@ -239,7 +239,13 @@ def list_messages(session: Session, limit: int = PAGE) -> MessageList:
 
 # --- Asking ----------------------------------------------------------------------------------
 
-_THINKING = re.compile(r"<think>.*?</think>", re.DOTALL)
+
+def without_thinking(content: str) -> str:
+    """The reply after any reasoning. Qwen3 can send its reasoning even with `think: false`,
+    sometimes without the opening `<think>` tag, so everything up to the last `</think>` goes."""
+    if "</think>" in content:
+        content = content.rsplit("</think>", 1)[1]
+    return re.sub(r"<think>.*", "", content, flags=re.DOTALL).strip()
 
 
 def _history(session: Session, before: datetime) -> list[dict[str, Any]]:
@@ -318,14 +324,14 @@ def ask(session: Session, model: ChatModel, text: str, now: datetime) -> Message
         *history,
         {"role": "user", "content": f"(Now: {stamp}, {get_settings().tz}.) {text}"},
     ]
-    ctx = Context(session, now)
+    ctx = Context(session, now, question=text)
     sources: list[Source] = []
     changes: list[dict[str, Any]] = []
     final = ""
     for _ in range(MAX_ROUNDS):
         reply = model.reply(messages, TOOL_SCHEMAS)
         if not reply.tool_calls:
-            final = _THINKING.sub("", reply.content).strip()
+            final = without_thinking(reply.content)
             break
         messages.append(
             {

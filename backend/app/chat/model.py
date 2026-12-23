@@ -16,7 +16,8 @@ from app.config import get_settings
 
 
 class ModelUnavailable(Exception):
-    """The model server could not be reached or did not answer usably."""
+    """The model server could not be reached or did not answer usably. The message completes
+    "Chat is unavailable: …"."""
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,16 @@ def parse_reply(body: object) -> ModelReply:
     return ModelReply(content=content if isinstance(content, str) else "", tool_calls=calls)
 
 
+def _error_text(response: httpx.Response) -> str:
+    """Ollama's own reason, such as a tool call it could not parse."""
+    try:
+        body = response.json()
+    except ValueError:
+        return ""
+    error = body.get("error") if isinstance(body, dict) else None
+    return f" ({error[:200]})" if isinstance(error, str) and error else ""
+
+
 class ChatModel:
     def __init__(
         self,
@@ -81,14 +92,22 @@ class ChatModel:
                 },
             )
         except httpx.HTTPError as error:
-            raise ModelUnavailable(f"The chat model could not be reached: {error}") from error
+            raise ModelUnavailable("the chat model could not be reached") from error
+        if response.status_code == 404:
+            # Ollama answers 404 for a model that has not been pulled.
+            raise ModelUnavailable(
+                f"the chat model {self.model} is not installed; pull it with "
+                f"`docker compose exec ollama ollama pull {self.model}`"
+            )
         if response.is_error:
-            raise ModelUnavailable(f"The chat model answered {response.status_code}")
+            raise ModelUnavailable(
+                f"the chat model answered {response.status_code}{_error_text(response)}"
+            )
         try:
             body = response.json()
         except ValueError as error:
             raise ModelUnavailable(
-                "The chat model answered with something other than JSON"
+                "the chat model answered with something other than JSON"
             ) from error
         return parse_reply(body)
 

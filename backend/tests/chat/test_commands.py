@@ -100,6 +100,42 @@ def test_a_request_matching_several_devices_lists_them_and_changes_nothing(
     assert len(model.requests) == 1
 
 
+def test_a_device_the_model_chose_among_several_found_is_not_changed(db, use_model, signed_in):
+    front = add_device(db, "Front door camera", "00:00:00:00:00:61", "192.168.1.61")
+    drive = add_device(db, "Driveway camera", "00:00:00:00:00:62", "192.168.1.62")
+    use_model(
+        ScriptedModel(
+            call("find_device", text="camera"),
+            call("set_watched", device="Front door camera", watched=False),
+            say("Done."),
+        )
+    )
+
+    _, answer = ask(signed_in, "stop watching the camera")
+
+    assert answer["text"].startswith('Two devices match "camera".')
+    assert {d["id"] for d in answer["matches"]["devices"]} == {str(front.id), str(drive.id)}
+    assert answer["changes"] == []
+    assert chat_changes(db) == []
+
+
+def test_a_device_chris_named_among_several_found_is_changed(db, use_model, signed_in):
+    front = add_device(db, "Front door camera", "00:00:00:00:00:61", "192.168.1.61")
+    add_device(db, "Driveway camera", "00:00:00:00:00:62", "192.168.1.62")
+    use_model(
+        ScriptedModel(
+            call("find_device", text="camera"),
+            call("set_watched", device="Front door camera", watched=False),
+            say("Done."),
+        )
+    )
+
+    _, answer = ask(signed_in, "stop watching the front door camera")
+
+    assert answer["matches"] is None
+    assert [c["device_id"] for c in answer["changes"]] == [str(front.id)]
+
+
 def test_picking_a_match_makes_the_change_on_that_device_only(db, use_model, signed_in):
     front = add_device(db, "Front door camera", "00:00:00:00:00:61", "192.168.1.61")
     drive = add_device(db, "Driveway camera", "00:00:00:00:00:62", "192.168.1.62")

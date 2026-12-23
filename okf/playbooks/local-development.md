@@ -42,6 +42,10 @@ Activity history (the printer's Down alert, a web change, a restart summary) whi
 chat change exists. Clock times in alert text use `TZ` (default UTC):
 `TZ=America/New_York make up`.
 
+Chat needs its model pulled into the `ollama` service once
+(`docker compose exec ollama ollama pull qwen3:8b`); until then questions answer 503 and
+everything else works. See [Chat and the local model](chat-and-the-local-model.md).
+
 To see the first-run range page, clear the range: `make psql`, then
 `DELETE FROM network_settings WHERE key = 'network_range';`. The header then says it is
 waiting, and links to `/range`.
