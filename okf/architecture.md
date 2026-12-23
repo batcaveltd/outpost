@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: outpost architecture
-description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, and how does the monitor loop find the range, scan and record No data?
+description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, and which modules serve devices, uptime and Review?
 tags: [architecture, overview]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -70,6 +70,29 @@ the router "answered" when its IP is among the ARP replies. `fake` (set for the 
 `GET network/monitor` gives the header its status: `waiting_for_range`, `checking`, or
 `not_checking` when the heartbeat is older than two check intervals, plus seconds since the
 last check finished.
+
+# Devices, uptime and Review
+
+Routes in `backend/app/network/routes.py` stay thin and call three service modules, each a
+set of plain functions taking the session, typed arguments and `now`:
+
+| Module | Answers |
+|---|---|
+| `uptime.py` | Uptime per window (`24h`, `7d`, `30d`), the 7-day timeline and the outage list, from state periods and merged No data periods. Only Up and Down time counts; No data is cut out of both and reported on its own; Online and Away count toward nothing. |
+| `devices.py` | `GET network/overview` (counts and Down now; `?tz=` is the browser's zone, which decides where "today" starts), `GET network/devices` (`?filter=`, `?q=`; Down, then Not recognized, then New first), `GET/PATCH/DELETE network/devices/{id}`, `POST network/devices/{id}/mute`. |
+| `review.py` | `GET network/review`, `POST network/review/keep` (one or many, all or none), `POST network/devices/{id}/merge`, `POST network/devices/{id}/not-recognized`. |
+
+Every change Chris makes writes one `network_activity` entry with `source` (`web` now, `chat`
+from work order E) and the values `before` and `after`. The service functions take `source`
+so chat can call them unchanged. Domain exceptions map to 404, 409 and 422 in one context
+manager, `device_errors`.
+
+Changing `watched` keeps the state honest: Online and Up swap at once; a Down device that is
+no longer watched turns Away, which ends the outage; an Away device that becomes watched stays
+Away until the next check turns it Down, with the outage starting at the change.
+
+The UI screens are `frontend/src/pages/Overview.tsx`, `Devices.tsx`, `Device.tsx` and
+`Review.tsx`; the typed client is `frontend/src/api/devices.ts`.
 
 # Environments
 

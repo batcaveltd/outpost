@@ -27,7 +27,8 @@ it("asks for a password at first start and moves on once it is set", async () =>
   fireEvent.change(screen.getByLabelText("Repeat password"), { target: { value: "long enough" } });
   fireEvent.click(screen.getByRole("button", { name: "Set password" }));
 
-  expect(await screen.findByRole("heading", { name: "Overview" })).toBeTruthy();
+  // The overview's heading names the module, as in mock 01.
+  expect(await screen.findByRole("heading", { name: "Network" })).toBeTruthy();
   const post = fetchMock.mock.calls.find(([url]) => url === "/api/v1/auth/password");
   expect(JSON.parse(String(post?.[1]?.body))).toEqual({ password: "long enough" });
 });

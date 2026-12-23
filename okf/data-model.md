@@ -22,7 +22,16 @@ All instants are `timestamptz`; keys are `uuid` unless noted. Network tables car
 | `network_checks` | `0004` | One check: range, start, finish, `devices_answering`, `outcome` (`ok` or `gateway_silent`) | `CHECK` on outcome and order |
 | `network_state_periods` | `0004` | A device in one state from `started_at` to `ended_at` (null while open). Outages are the `down` rows | One open period per device (partial unique index); FK cascade |
 | `network_no_data_periods` | `0004` | A stretch with no data: `reason` `monitor_off` (heartbeat gap) or `gateway_silent` (router did not answer) | One open period per reason (partial unique index) |
-| `network_activity` | `0004` | An Activity entry: `at`, `kind` (`device_new`, `ip_changed`, `state_changed`, `no_data`), `device_id` or `no_data_period_id`, `detail`, `source` (`monitor`, `web`, `chat`), `before` and `after` (JSONB) | `CHECK` on kind and source; FKs cascade |
+| `network_activity` | `0004`, `0005` | An Activity entry: `at`, `kind`, `device_id` or `no_data_period_id`, `detail`, `source` (`monitor`, `web`, `chat`), `before` and `after` (JSONB). Monitor kinds: `device_new`, `ip_changed`, `state_changed`, `no_data`. Kinds for Chris's changes (`0005`): `device_kept`, `device_changed`, `device_merged`, `device_not_recognized`, `device_muted`, `device_removed` | `CHECK` on kind and source; `kind` indexed; FKs cascade, so a `device_removed` entry has no `device_id` and keeps the name and hardware addresses in `before` |
+
+# How Chris's changes write these rows
+
+- Keep: `review_state` → `kept`, the name, `watched`; one `device_kept` entry.
+- Merge: the device's `network_addresses` rows (with their IP history) and its Activity
+  entries move to the kept device; its own state periods are deleted with it. One
+  `device_merged` entry lists the hardware addresses before and after.
+- Remove: deletes the device; addresses, IP history, periods and its Activity cascade. The
+  hardware address is then unknown, so the next check that sees it creates a New device.
 
 # How a check writes these rows
 
