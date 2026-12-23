@@ -1,0 +1,30 @@
+name: Publish images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Log in to the GitHub container registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - name: Build both images
+        run: |
+          for part in api:backend web:frontend; do
+            image="ghcr.io/batcaveltd/outpost-${part%%:*}"
+            docker build --target prod \
+              --label "org.opencontainers.image.source=https://github.com/batcaveltd/outpost" \
+              -t "$image:latest" -t "$image:${GITHUB_SHA::7}" "./${part##*:}"
+          done
+      - name: Push both images
+        run: |
+          docker push --all-tags ghcr.io/batcaveltd/outpost-api
+          docker push --all-tags ghcr.io/batcaveltd/outpost-web
