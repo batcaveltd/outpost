@@ -2,7 +2,7 @@
 type: Work Order
 id: WO-0004
 title: Send alerts and show Activity
-status: built
+status: in_review
 branch: wo/0004-send-alerts-and-show-activity
 kind: feature
 prd: PRD-0001
