@@ -4,6 +4,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.auth.routes import router as auth_router
+from app.chat.routes import router as chat_router
 from app.config import get_settings, parse_networks
 from app.core.home_network import HomeNetworkOnly
 from app.db import get_session
@@ -18,6 +19,7 @@ app.add_middleware(
     trusted_proxies=parse_networks(settings.trusted_proxy_networks),
 )
 app.include_router(auth_router)
+app.include_router(chat_router)
 app.include_router(network_settings_router)
 app.include_router(network_router)
 

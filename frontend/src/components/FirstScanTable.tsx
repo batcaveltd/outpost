@@ -31,6 +31,9 @@ export function FirstScanTable({ devices, onDone }: Props) {
 
   return (
     <section className="card" aria-label="Name the devices you know">
+      <p>
+        <b>The first scan found {plural(devices.length, "device")}.</b> None of them raised an alert.
+      </p>
       <p className="muted">
         Name the devices you know and choose which to watch. The rest stay here until you decide.
       </p>

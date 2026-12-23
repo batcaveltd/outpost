@@ -88,6 +88,22 @@ def client(db: Session):
 
 
 @pytest.fixture
+def use_model(signed_in):
+    """Point the chat routes at a stub model (see `tests/chat/conftest.py`):
+    `use_model(ScriptedModel(...))` installs it and returns it."""
+    from app.chat.model import get_chat_model
+    from app.main import app
+
+    def install(stub):
+        model = stub.model
+        app.dependency_overrides[get_chat_model] = lambda: model
+        return stub
+
+    yield install
+    app.dependency_overrides.pop(get_chat_model, None)
+
+
+@pytest.fixture
 def signed_in(client):
     """A client signed in to a freshly created account whose password is `PASSWORD`."""
     response = client.post("/api/v1/auth/password", json={"password": PASSWORD})

@@ -16,6 +16,10 @@ x-backend-env: &backend-env
   # The home's time zone, for clock times in alert text, e.g. TZ=America/New_York make up.
   # Tests set UTC for themselves.
   TZ: ${TZ:-UTC}
+  # Chat's local model (Ollama in the `ollama` service). CHAT_MODEL=qwen3:4b picks a smaller,
+  # faster size where there is no GPU, such as Docker on macOS.
+  CHAT_MODEL_URL: http://ollama:11434
+  CHAT_MODEL: ${CHAT_MODEL:-qwen3:8b}
 
 services:
   db:
@@ -66,6 +70,21 @@ services:
       timeout: 3s
       retries: 12
 
+  # The local chat model server (PLAN-0001 Q3). No published port: only the api calls it, at
+  # CHAT_MODEL_URL. The model lives in the named volume; pull it once with
+  #   docker compose exec ollama ollama pull qwen3:8b
+  # The api does not depend on it: without it, chat answers 503 and everything else works.
+  ollama:
+    image: ollama/ollama:0.40.25
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
   web:
     build: { context: frontend, target: dev }
     environment:
@@ -86,4 +105,5 @@ services:
 
 volumes:
   db-data:
+  ollama-models:
   web-node-modules:

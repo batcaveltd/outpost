@@ -110,5 +110,11 @@ def alerts(db: Session) -> list[Alert]:
 
 
 def chat(db: Session) -> list[ChatMessage]:
+    """Alerts and summaries in chat. The first-scan message (R2) has its own tests in
+    `tests/chat/test_first_scan_message.py`."""
     db.flush()
-    return list(db.scalars(select(ChatMessage).order_by(ChatMessage.at)))
+    return list(
+        db.scalars(
+            select(ChatMessage).where(ChatMessage.kind != "first_scan").order_by(ChatMessage.at)
+        )
+    )

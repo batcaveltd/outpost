@@ -9,7 +9,9 @@ import {
   listDevices,
   messageOf,
 } from "../api";
+import { useSearchParams } from "react-router-dom";
 import { ActivityDevice } from "../components/ActivityDevice";
+import { ActivityUndo } from "../components/ActivityUndo";
 import { ActivityWhat } from "../components/ActivityWhat";
 import { AlertCell } from "../components/AlertCell";
 import { deviceName, when } from "../format";
@@ -22,12 +24,19 @@ const FILTER_WORDS: Record<ActivityFilter, string> = {
   monitor: "Monitor",
 };
 
+function filterFrom(value: string | null): ActivityFilter {
+  return ACTIVITY_FILTERS.find((key) => key === value) ?? "all";
+}
+
 type Loaded = { entries: ActivityEntry[]; total: number; hasMore: boolean };
 
 /** Everything the monitor recorded and every change Chris made, newest first (R56–R59). */
 export function Activity() {
-  const [filter, setFilter] = useState<ActivityFilter>("all");
-  const [deviceId, setDeviceId] = useState<string | null>(null);
+  // Chat's "From:" links open Activity filtered, e.g. /activity?kind=new.
+  const [params] = useSearchParams();
+  const [filter, setFilter] = useState<ActivityFilter>(() => filterFrom(params.get("kind")));
+  const [deviceId, setDeviceId] = useState<string | null>(() => params.get("device"));
+  const [reload, setReload] = useState(0);
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +63,7 @@ export function Activity() {
     return () => {
       live = false;
     };
-  }, [filter, deviceId]);
+  }, [filter, deviceId, reload]);
 
   async function loadOlder() {
     if (data === null) return;
@@ -146,7 +155,10 @@ export function Activity() {
                     <td>
                       <ActivityDevice entry={entry} />
                     </td>
-                    <td>{entry.detail}</td>
+                    <td>
+                      {entry.detail}
+                      <ActivityUndo entry={entry} onUndone={() => setReload((n) => n + 1)} />
+                    </td>
                     <td className="small">
                       <AlertCell entry={entry} onMarked={marked} />
                     </td>

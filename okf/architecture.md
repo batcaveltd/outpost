@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: outpost architecture
-description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, and how are alerts decided, sent to chat and ntfy, and shown in Activity?
+description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, sent to chat and ntfy, and shown in Activity, and how do chat answers, chat changes and Undo work?
 tags: [architecture, overview]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -15,6 +15,7 @@ status: draft
 | `api` | `backend/` | http://localhost:8003 | FastAPI on Python 3.14; owns all data access. Runs migrations and the dev seed on start. |
 | `monitor` | `backend/` | — | Same image as `api`, command `python -m app.network.monitor`. Runs the checks (see Monitor) and touches a heartbeat file its health check reads. |
 | `web` | `frontend/` | http://localhost:5176 | React 19 + TypeScript, built with Vite. |
+| `ollama` | — | not published | Ollama serving chat's local model (`CHAT_MODEL`, default `qwen3:8b`) from the `ollama-models` volume. The `api` calls it at `CHAT_MODEL_URL`; nothing depends on it being up. |
 
 `API_PORT` and `WEB_PORT` move the host ports in `compose.yaml` and the Makefile.
 
@@ -129,6 +130,33 @@ compose files pass it through, tests force UTC).
 `no_alert` saying why none was considered. `POST network/alerts/{id}/false-alarm` marks a sent
 alert (409 if it was not sent; marking twice keeps the first time). The UI is
 `frontend/src/pages/Activity.tsx` with `components/ActivityWhat.tsx` and `AlertCell.tsx`.
+Activity reads `?kind=` and `?device=` from the address, which chat's source links use.
+
+# Chat and Undo
+
+`backend/app/chat/` (playbook: [Chat and the local model](playbooks/chat-and-the-local-model.md)):
+
+| File | What it does |
+|---|---|
+| `model.py` | `ChatModel.reply`: one POST to Ollama's `/api/chat` with the tools, `think: false`, temperature 0. Any failure, including 404 for a model not pulled, is `ModelUnavailable`. |
+| `tools.py` | Read tools (`list_devices`, `find_device`, `find_address`, `device_outages`, `activity`) return records with ids and a `Source` each; write tools (`rename_device`, `keep_device`, `mark_not_recognized`, `set_watched`, `set_down_after`, `mute_device`) call the web's service functions with source `chat`; `web_only` answers remove and settings requests with the screen. No tool removes a device or changes a setting. A write to one of several devices a read found this turn, which Chris's message does not name, returns the matches instead (R48). |
+| `service.py` | `ask` runs the loop (at most 6 model calls). A write that names several devices ends the turn with `matches` and changes nothing; `pick` applies the stored call to the chosen device without the model. With no records, no change and no `web_only`, the answer is the fixed `CANNOT_ANSWER`, whatever the model wrote. |
+| `routes.py` | `GET/POST chat/messages`, `POST chat/messages/{id}/pick`. 409 while `chat_enabled` is off, 503 when the model fails (the transaction rolls back, so the question is not stored). |
+
+`run_check` writes one `first_scan` chat message on the first scan (R2). Alerts are written to
+`chat_messages` whatever `chat_enabled` says, so turning chat on shows them at their sent time.
+
+Undo (`backend/app/network/undo.py`, `POST network/activity/{id}/undo` with `{source}`): an
+entry of kind `device_changed`, `device_muted`, `device_kept` or `device_not_recognized` from
+`web` or `chat` is undoable until a later such entry on the device sets one of its fields
+(`after` keys overlap). Undo writes a `device_changed` entry with `undoes_id`, so the original
+then reads "Undone.". Removing a device deletes its entries; a missing entry that a chat
+message lists answers 409 "the device was removed". `GET network/activity` and chat messages
+carry `undo: {available, reason}`.
+
+The UI is `frontend/src/chat/`: `ChatPanel` (beside Overview, Device and Review through
+`WithChat` in `App.tsx`, hidden on a 409 and under 700 px), `ChatPage` (`/chat`), `AlertCard`,
+`ChangeCard`, `MatchPicker`; `useChat` polls every 5 seconds.
 
 # Environments
 

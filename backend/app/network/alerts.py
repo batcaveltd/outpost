@@ -310,6 +310,23 @@ def alert_rejoin(
     )
 
 
+def first_scan_message(session: Session, found: int, now: datetime) -> ChatMessage:
+    """What the first scan found (R2). Not an alert: never posted to the channel."""
+    devices = f"{found} device{'s' if found != 1 else ''}"
+    message = ChatMessage(
+        at=now,
+        author="outpost",
+        kind="first_scan",
+        text=(
+            f"The first scan found {devices}. None of them raised an alert. Name the ones you "
+            "know in Review and choose which to watch."
+        ),
+    )
+    session.add(message)
+    session.flush()
+    return message
+
+
 def restart_summary(
     session: Session, off_entry: Activity, off_for: timedelta, changes: list[str], now: datetime
 ) -> ChatMessage:

@@ -136,6 +136,43 @@ dl.facts dd { margin: 0; }
 .decide { display: flex; flex-direction: column; gap: 10px; }
 .confirm { display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
 
+/* Chat (mock 04; the panel in mocks 01–03). */
+.shell { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-height: calc(100vh - 51px); align-items: start; }
+aside.chat {
+  width: 340px; position: sticky; top: 0; height: calc(100vh - 51px);
+  border-left: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column;
+}
+.chathead { padding: 12px 16px; border-bottom: 1px solid var(--border); font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+.msgs { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; flex: 1; overflow-y: auto; }
+ol.thread { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.msg { max-width: 92%; }
+.msg .who { font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+.bubble { border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; background: var(--bg); }
+.msg.me { align-self: flex-end; }
+.msg.me .bubble { background: var(--tint); }
+.msg.me .who { text-align: right; }
+.bubble.alert { border-left: 4px solid var(--error); }
+.bubble.alert.newd { border-left-color: var(--accent); }
+.bubble.alert.okd { border-left-color: var(--ok); }
+.src { margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--border); font-size: 12px; color: var(--muted); }
+.diff { margin: 7px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+.diff li { display: grid; grid-template-columns: 80px 1fr; gap: 8px; }
+.diff s { color: var(--muted); }
+.bubble .actions { margin-top: 8px; }
+.bubble button, .bubble a.button { padding: 3px 9px; font-size: 12.5px; }
+.bubble button.link { padding: 0; }
+.composer { border-top: 1px solid var(--border); padding: 12px 16px; display: flex; gap: 8px; }
+.composer input {
+  flex: 1; min-width: 0; font: inherit; color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+  padding: 6px 10px; background: var(--bg);
+}
+.composer button.primary { align-self: stretch; }
+main.chatpage {
+  max-width: 760px; margin: 0 auto; width: 100%; padding: 0; gap: 0; min-height: calc(100vh - 51px);
+  background: var(--surface); border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+}
+main.chatpage .msg { max-width: 80%; }
+
 [role="alert"] { color: var(--error); }
 [role="alert"] ul { margin: 4px 0 0; padding-left: 18px; }
 [role="status"] { color: var(--ok); }
@@ -145,4 +182,10 @@ dl.facts dd { margin: 0; }
   .row { flex-direction: column; }
   .tiles { grid-template-columns: repeat(2, 1fr); }
   .uptime { grid-template-columns: 1fr; }
+  /* On a phone chat is the full page, not a panel (R41). */
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  aside.chat { display: none; }
+  main.chatpage { border: 0; }
+  main.chatpage .msg { max-width: 96%; }
+  .msgs { padding: 12px; }
 }

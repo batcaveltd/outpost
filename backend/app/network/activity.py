@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.chat.models import ChatMessage
 from app.network.devices import get_device
 from app.network.models import Activity, Alert, Device
+from app.network.undo import UndoState, undo_states
 
 type ActivityFilter = Literal["all", "state", "new", "changes", "monitor"]
 
@@ -66,6 +67,8 @@ class ActivityEntry(BaseModel):
     summary_at: datetime | None
     # Why no alert was considered, for entries that never raise one.
     no_alert: str | None
+    # For a change Chris made: whether Undo is offered, or why not (R65). Null otherwise.
+    undo: UndoState | None
 
 
 class ActivityPage(BaseModel):
@@ -136,6 +139,7 @@ def list_activity(
             .group_by(ChatMessage.activity_id)
         )
     }
+    undo = undo_states(session, [entry for entry, _ in rows])
     entries = []
     for entry, name in rows:
         alert = alerts.get(entry.id)
@@ -154,6 +158,7 @@ def list_activity(
                 alert=alert_read(alert) if alert is not None else None,
                 summary_at=summary_at,
                 no_alert=None if alert is not None or summary_at is not None else _no_alert(entry),
+                undo=undo.get(entry.id),
             )
         )
     return ActivityPage(entries=entries, total=total, has_more=offset + len(entries) < total)

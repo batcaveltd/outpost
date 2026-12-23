@@ -232,6 +232,9 @@ class Activity(Base):
     __table_args__ = (
         CheckConstraint(_in("kind", ACTIVITY_KINDS), name="network_activity_kind"),
         CheckConstraint(_in("source", ACTIVITY_SOURCES), name="network_activity_source"),
+        CheckConstraint(
+            "undoes_id IS NULL OR undoes_id <> id", name="network_activity_undoes_other"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -247,6 +250,13 @@ class Activity(Base):
     source: Mapped[str] = mapped_column(String(16))
     before: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     after: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # The change this entry undid (R65), migration 0007.
+    undoes_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "network_activity.id", ondelete="SET NULL", name="network_activity_undoes_id_fkey"
+        ),
+        index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

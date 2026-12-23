@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     route_table_file: str = "/proc/net/route"
     # The home's time zone (`TZ`), for the clock times written into alert text (R52).
     tz: str = "UTC"
+    # The local model server chat calls (Ollama's HTTP API) and the model it asks. Nothing
+    # chat sends leaves the machine (PLAN-0001 Q3).
+    chat_model_url: str = "http://ollama:11434"
+    chat_model: str = "qwen3:8b"
+    # A CPU-only host can take a while to answer; longer than this is "unavailable".
+    chat_timeout_seconds: float = 120.0
 
     @field_validator("tz")
     @classmethod

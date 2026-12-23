@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { type AuthState, getAuthState, messageOf, signOut } from "./api";
+import { ChatPage } from "./chat/ChatPage";
+import { WithChat } from "./chat/WithChat";
 import { Header } from "./components/Header";
 import { Activity } from "./pages/Activity";
 import { ConfirmRange } from "./pages/ConfirmRange";
@@ -61,12 +63,34 @@ export function App() {
       <Header onSignOut={handleSignOut} monitorRefresh={monitorRefresh} />
       <Routes>
         <Route path="/devices" element={<Devices />} />
-        <Route path="/devices/:id" element={<Device />} />
-        <Route path="/review" element={<Review />} />
+        <Route
+          path="/devices/:id"
+          element={
+            <WithChat>
+              <Device />
+            </WithChat>
+          }
+        />
+        <Route
+          path="/review"
+          element={
+            <WithChat>
+              <Review />
+            </WithChat>
+          }
+        />
+        <Route path="/chat" element={<ChatPage />} />
         <Route path="/activity" element={<Activity />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/range" element={<ConfirmRange onConfirmed={() => setMonitorRefresh((n) => n + 1)} />} />
-        <Route path="*" element={<Overview />} />
+        <Route
+          path="*"
+          element={
+            <WithChat>
+              <Overview />
+            </WithChat>
+          }
+        />
       </Routes>
     </BrowserRouter>
   );
