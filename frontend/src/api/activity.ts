@@ -1,3 +1,4 @@
+import { type UndoState, parseUndo } from "./chat";
 import { request } from "./client";
 import { type Json, bool, list, num, numOrNull, rec, str, strOrNull } from "./parse";
 
@@ -31,6 +32,8 @@ export type ActivityEntry = {
   alert: AlertInfo | null;
   summaryAt: string | null;
   noAlert: string | null;
+  /** For a change Chris made: whether Undo is offered, or why not (R65). */
+  undo: UndoState | null;
 };
 
 export type ActivityPage = { entries: ActivityEntry[]; total: number; hasMore: boolean };
@@ -76,6 +79,7 @@ function parseEntry(o: Json): ActivityEntry {
     alert: o.alert === null ? null : parseAlert(rec(o.alert, "alert")),
     summaryAt: strOrNull(o, "summary_at"),
     noAlert: strOrNull(o, "no_alert"),
+    undo: o.undo === null || o.undo === undefined ? null : parseUndo(rec(o.undo, "undo")),
   };
 }
 

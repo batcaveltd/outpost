@@ -205,6 +205,16 @@ it("after the first scan, keeps the named devices in one step", async () => {
   );
 });
 
+it("after the first scan, states how many devices it found and that none raised an alert", async () => {
+  stubReview({ ...REVIEW, devices: [SENSOR, PHONE], first_scan: true, kept_devices: [] });
+  renderPage();
+
+  const table = await screen.findByRole("region", { name: "Name the devices you know" });
+  expect(within(table).getByText(/The first scan found 2 devices\./).closest("p")?.textContent).toBe(
+    "The first scan found 2 devices. None of them raised an alert.",
+  );
+});
+
 it("says when nothing waits for review", async () => {
   stubReview({ ...REVIEW, devices: [], new: 0, not_recognized: 0 });
   renderPage();

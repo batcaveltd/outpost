@@ -168,6 +168,56 @@ it("shows whether a change came from the web or from chat", async () => {
   expect(within(row).getByRole("link", { name: "Thermostat" }).getAttribute("href")).toBe(`/devices/${THERMOSTAT}`);
 });
 
+it("offers Undo on a change and sends it from the web", async () => {
+  const change = entry({
+    kind: "device_changed",
+    device_id: THERMOSTAT,
+    device_name: "Thermostat",
+    detail: "Thermostat: changed down after minutes.",
+    source: "chat",
+    undo: { available: true, reason: null },
+  });
+  const fetchMock = stub({ entries: [change], total: 1, has_more: false });
+  renderPage();
+
+  await screen.findByRole("table");
+  fireEvent.click(within(rowWith("Thermostat: changed down after minutes.")).getByRole("button", { name: "Undo" }));
+
+  await waitFor(() => {
+    const call = fetchMock.mock.calls.find(([url]) => url === `/api/v1/network/activity/${change.id}/undo`);
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ source: "web" });
+  });
+  // The list is read again, so the entries show the Undo and its effect.
+  await waitFor(() => expect(activityCalls(fetchMock).length).toBe(2));
+});
+
+it("says why Undo is no longer available", async () => {
+  const reason = "Undo is no longer available: the device was removed.";
+  stub({
+    entries: [entry({ kind: "device_changed", source: "web", detail: "Changed.", undo: { available: false, reason } })],
+    total: 1,
+    has_more: false,
+  });
+  renderPage();
+
+  await screen.findByRole("table");
+  expect(within(rowWith("Changed.")).getByText(reason)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
+it("opens filtered by the kind in the address, as chat's links do", async () => {
+  const fetchMock = stub();
+  render(
+    <MemoryRouter initialEntries={["/activity?kind=new"]}>
+      <Activity />
+    </MemoryRouter>,
+  );
+
+  await screen.findByRole("table");
+  expect(activityCalls(fetchMock)[0]).toContain("kind=new");
+  expect(screen.getByRole("button", { name: "New devices" }).getAttribute("aria-pressed")).toBe("true");
+});
+
 it("shows when each alert was sent and how long after the change, or why none was sent", async () => {
   stub();
   renderPage();
