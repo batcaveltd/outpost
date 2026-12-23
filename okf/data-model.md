@@ -3,7 +3,7 @@ type: Reference
 title: outpost data model
 description: Which tables does outpost have, what does each row mean, and which invariants does the database enforce?
 tags: [data-model, database]
-generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T13:41:52Z' }
+generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
 ---
 
@@ -15,6 +15,28 @@ All instants are `timestamptz`; keys are `uuid` unless noted. Network tables car
 | `accounts` | `0002` | The one account: `password_hash` (argon2id) | `singleton` is `NOT NULL`, `CHECK (singleton)` and `UNIQUE`, so a second row fails |
 | `sessions` | `0002` | A signed-in browser: `token_hash` (SHA-256 of the cookie), `expires_at` | FK `account_id` → `accounts` on delete cascade, indexed; `token_hash` `UNIQUE` |
 | `network_settings` | `0003` | A Configuration value that has changed from its default: `key` (primary key), `value` (JSONB), `changed_at` | A key with no row reads as its default |
+| `network_monitor_state` | `0004` | The monitor itself: `heartbeat_at`, last check started and finished, `range_found` (from its own address), `range_confirmed_at` | Single row (`singleton` unique and `CHECK`) |
+| `network_devices` | `0004` | One device: Chris's `name` and `notes` (the monitor never writes them), `review_state`, `watched`, `down_after_minutes` (null = setting), `muted_until`, `first_seen_at`, `last_seen_at` (last answered check), `first_missed_at` (first check missed since), current `state` | `CHECK` on `review_state` (`new`, `kept`, `not_recognized`), `state` (`up`, `down`, `online`, `away`) and `down_after_minutes` 1–1440 |
+| `network_addresses` | `0004` | A hardware address (lower case, colon separated) and what the monitor sees for it: `is_private`, `maker`, `reported_name`, current `ip_address` (inet) | `hardware_address` `UNIQUE` and format `CHECK`, so one address is never two devices (R29); FK `device_id` cascade, indexed |
+| `network_ip_history` | `0004` | One stretch of an address answering from one IP, `first_seen_at` to `last_seen_at` | FK `address_id` cascade, indexed |
+| `network_checks` | `0004` | One check: range, start, finish, `devices_answering`, `outcome` (`ok` or `gateway_silent`) | `CHECK` on outcome and order |
+| `network_state_periods` | `0004` | A device in one state from `started_at` to `ended_at` (null while open). Outages are the `down` rows | One open period per device (partial unique index); FK cascade |
+| `network_no_data_periods` | `0004` | A stretch with no data: `reason` `monitor_off` (heartbeat gap) or `gateway_silent` (router did not answer) | One open period per reason (partial unique index) |
+| `network_activity` | `0004` | An Activity entry: `at`, `kind` (`device_new`, `ip_changed`, `state_changed`, `no_data`), `device_id` or `no_data_period_id`, `detail`, `source` (`monitor`, `web`, `chat`), `before` and `after` (JSONB) | `CHECK` on kind and source; FKs cascade |
+
+# How a check writes these rows
+
+`run_check` in `backend/app/network/checks.py` (rules in its docstring):
+
+- A new hardware address creates a device (`new`, watched only if `watch_new_devices`), its
+  address, its first IP history row, an open state period and a `device_new` entry.
+- A known address on a new IP closes nothing: it adds an IP history row and an `ip_changed`
+  entry, and the device keeps its id, name, settings and periods.
+- A state change ends the open period and opens the next. A watched device's `down` period
+  starts at `first_missed_at`, not at the check that noticed it.
+- A check where the router did not answer opens (or keeps open) a `gateway_silent` period and
+  touches no device. When a No data period closes, it writes a `no_data` entry and clears
+  `first_missed_at` on Up and Online devices.
 
 # Settings keys
 

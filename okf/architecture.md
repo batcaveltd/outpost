@@ -1,9 +1,9 @@
 ---
 type: Architecture
 title: outpost architecture
-description: Which services make up outpost, how does a request reach the API, and how are sign-in and the home-network guard enforced?
+description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, and how does the monitor loop find the range, scan and record No data?
 tags: [architecture, overview]
-generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T13:41:52Z' }
+generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
 ---
 
@@ -13,7 +13,7 @@ status: draft
 |---|---|---|---|
 | `db` | — | not published (`make psql`) | Postgres 19. Schema is owned by Alembic migrations. |
 | `api` | `backend/` | http://localhost:8003 | FastAPI on Python 3.14; owns all data access. Runs migrations and the dev seed on start. |
-| `monitor` | `backend/` | — | Same image as `api`, command `python -m app.network.monitor`. Until checks exist it only writes a heartbeat file its health check reads. |
+| `monitor` | `backend/` | — | Same image as `api`, command `python -m app.network.monitor`. Runs the checks (see Monitor) and touches a heartbeat file its health check reads. |
 | `web` | `frontend/` | http://localhost:5176 | React 19 + TypeScript, built with Vite. |
 
 `API_PORT` and `WEB_PORT` move the host ports in `compose.yaml` and the Makefile.
@@ -48,6 +48,28 @@ needs the current password and ends every other session.
 live in the `NetworkSettings` model in `backend/app/network/settings.py`; a value is stored
 only once it changes, with `changed_at`. A PUT carries any subset; one invalid value fails
 the whole request with 422.
+
+# Monitor
+
+`backend/app/network/monitor.py`. At start it reads `/proc/net/route` for its interface,
+gateway and directly connected range, and stores that range as `range_found`. Then, every
+5 seconds, `tick`:
+
+1. writes the heartbeat to `network_monitor_state`; a gap longer than two check intervals
+   since the last one is recorded as one `monitor_off` No data period (R20);
+2. does nothing more while `network_range` is unset, which is how first start waits for
+   `POST network/range/confirm` (R1);
+3. once a check interval has passed since the last check began, scans the range and calls
+   `run_check` (see [data model](/data-model.md)).
+
+The scanner (`backend/app/network/scanner.py`) is chosen by `SCANNER`. `arp` runs
+`arp-scan` on the interface and gets reported names from reverse DNS against the gateway;
+the router "answered" when its IP is among the ARP replies. `fake` (set for the dev
+`monitor` in `compose.yaml`) reads `backend/dev/fake_network.json` on every check.
+
+`GET network/monitor` gives the header its status: `waiting_for_range`, `checking`, or
+`not_checking` when the heartbeat is older than two check intervals, plus seconds since the
+last check finished.
 
 # Environments
 
