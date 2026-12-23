@@ -153,7 +153,8 @@ def _reads(session: Session, messages: Sequence[ChatMessage]) -> list[MessageRea
     if alert_ids:
         for alert, device_id in session.execute(
             select(Alert, Activity.device_id)
-            .join(Activity, Activity.id == Alert.activity_id)
+            # A test alert (R55) has no Activity entry.
+            .outerjoin(Activity, Activity.id == Alert.activity_id)
             .where(Alert.id.in_(alert_ids))
         ):
             alerts[alert.id] = (alert, device_id)

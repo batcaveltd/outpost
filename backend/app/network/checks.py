@@ -40,6 +40,7 @@ from app.network.alerts import (
     first_scan_message,
     length,
     restart_summary,
+    send_quiet_hours_summary,
 )
 from app.network.models import (
     Activity,
@@ -371,6 +372,9 @@ def run_check(
     state.last_check_finished_at = now
     state.heartbeat_at = now
     state.updated_at = now
+    notifier = notifier or default_notifier()
+    # The first check after quiet hours end posts the held alerts in one summary (R54).
+    send_quiet_hours_summary(session, settings, notifier, now)
 
     if not scan.gateway_answered:
         open_no_data(session, "gateway_silent", started_at)
@@ -381,7 +385,7 @@ def run_check(
     restart = None if first_scan else _restart_to_summarize(session)
     rules = AlertRules(
         settings=settings,
-        notifier=notifier or default_notifier(),
+        notifier=notifier,
         first_scan=first_scan,
         after_restart=restart is not None,
         observed_at=started_at,

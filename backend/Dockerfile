@@ -3,8 +3,12 @@
 # is baked in (prod) or bind-mounted (dev). The same image runs the `api` and `monitor`
 # services; `arp-scan` is what the monitor scans with.
 FROM python:3.14-slim AS base
+# The prod image runs as a non-root user, which gets no capabilities of its own; the file
+# capability lets arp-scan open its raw socket when the container is given NET_RAW.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends arp-scan \
+    && apt-get install -y --no-install-recommends arp-scan libcap2-bin \
+    && setcap cap_net_raw+ep "$(command -v arp-scan)" \
+    && apt-get purge -y libcap2-bin \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:0.12.5 /uv /usr/local/bin/uv
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \

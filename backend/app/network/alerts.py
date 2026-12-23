@@ -15,10 +15,15 @@ Repeated outages count a device's outages that started in the trailing 60 minute
 including the one starting now. The Down that takes the count over the limit sends one
 combined alert with the count instead of its Down alert. Every Down and Up after it sends
 nothing while the count stays over the limit.
+
+Quiet hours (R54) do not stop an alert: it is sent to chat as usual, and only its phone
+notification is held. The first check outside quiet hours posts one summary of every held
+alert (`send_quiet_hours_summary`). Send test (R55) ignores quiet hours, since Chris asked
+for it.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
@@ -29,7 +34,7 @@ from app.chat.models import ChatMessage
 from app.config import get_settings
 from app.network.models import Activity, Alert, Device, StatePeriod
 from app.network.notifier import Notifier, NotifierError, NtfyNotifier
-from app.network.settings import NetworkSettings
+from app.network.settings import NetworkSettings, QuietHours
 
 REPEAT_WINDOW = timedelta(minutes=60)
 
@@ -40,6 +45,10 @@ NOT_SENT_RESTART = (
 NOT_SENT_REJOIN_OFF = "No alert. Alerts for Not recognized devices rejoining are off in Settings."
 CHANNEL_OFF = "Not posted: phone notifications are off in Settings."
 CHANNEL_UNSET = "Not posted: no notification channel is set in Settings."
+TEST_TEXT = (
+    "Test alert. Outpost reached chat and, when it is set up in Settings, the notification "
+    "on your phone."
+)
 
 
 @lru_cache
@@ -71,6 +80,23 @@ def local(at: datetime) -> datetime:
 def clock(at: datetime) -> str:
     """6:49 PM, in the home's time zone."""
     return local(at).strftime("%I:%M %p").lstrip("0")
+
+
+def time_of_day(at: time) -> str:
+    """7:00 AM."""
+    return at.strftime("%I:%M %p").lstrip("0")
+
+
+def in_quiet_hours(quiet: QuietHours | None, at: datetime) -> bool:
+    """Whether `at`, in the home's time zone, falls in quiet hours. They may span midnight:
+    11:00 PM to 7:00 AM covers 11:00 PM up to, not including, 7:00 AM."""
+    if quiet is None:
+        return False
+    now = local(at).time().replace(tzinfo=None)
+    start, end = quiet.start.replace(tzinfo=None), quiet.end.replace(tzinfo=None)
+    if start < end:
+        return start <= now < end
+    return now >= start or now < end
 
 
 def clock_on(at: datetime, now: datetime) -> str:
@@ -145,25 +171,95 @@ def send_alert(
     session.add(alert)
     session.flush()
     session.add(ChatMessage(at=now, author="outpost", kind="alert", text=text, alert_id=alert.id))
-    _post(rules, alert, now)
+    quiet = rules.settings.quiet_hours
+    if _channel_note(rules.settings) is None and quiet is not None and in_quiet_hours(quiet, now):
+        alert.held_at = now
+        alert.channel_note = f"Held for quiet hours. In the {time_of_day(quiet.end)} summary."
+    else:
+        _post(rules.settings, rules.notifier, alert, now)
     session.flush()
     return alert
 
 
-def _post(rules: AlertRules, alert: Alert, now: datetime) -> None:
-    settings = rules.settings
+def _channel_note(settings: NetworkSettings) -> str | None:
+    """Why nothing can be posted to the channel, or None when it can."""
     if not settings.phone_notifications:
-        alert.channel_note = CHANNEL_OFF
-    elif settings.ntfy_topic_url is None:
-        alert.channel_note = CHANNEL_UNSET
+        return CHANNEL_OFF
+    if settings.ntfy_topic_url is None:
+        return CHANNEL_UNSET
+    return None
+
+
+def _title(text: str) -> str:
+    title, _, _ = text.partition(". ")
+    return title.rstrip(".")
+
+
+def _post(settings: NetworkSettings, notifier: Notifier, alert: Alert, now: datetime) -> None:
+    if (note := _channel_note(settings)) is not None or settings.ntfy_topic_url is None:
+        alert.channel_note = note
+        return
+    try:
+        notifier.post(settings.ntfy_topic_url, _title(alert.text), alert.text)
+    except NotifierError as error:
+        alert.channel_note = f"Not posted: {error}."
     else:
-        title, _, _ = alert.text.partition(". ")
+        alert.channel_posted_at = now
+
+
+def send_quiet_hours_summary(
+    session: Session, settings: NetworkSettings, notifier: Notifier, now: datetime
+) -> list[Alert]:
+    """Outside quiet hours, post one notification listing every held alert (R54).
+
+    Returns the alerts it covered; none while quiet hours last or nothing is held. Each
+    alert is taken once, whether or not the channel accepts the summary.
+    """
+    if in_quiet_hours(settings.quiet_hours, now):
+        return []
+    held = list(
+        session.scalars(
+            select(Alert)
+            .where(Alert.held_at.is_not(None), Alert.summary_at.is_(None))
+            .order_by(Alert.sent_at, Alert.changed_at, Alert.id)
+        )
+    )
+    if not held:
+        return []
+    count = f"{len(held)} alert{'s' if len(held) != 1 else ''}"
+    title = f"{count} during quiet hours"
+    lines = [f"{clock_on(a.sent_at or a.changed_at, now)}: {a.text}" for a in held]
+    note = _channel_note(settings)
+    if note is None and settings.ntfy_topic_url is not None:
         try:
-            rules.notifier.post(settings.ntfy_topic_url, title.rstrip("."), alert.text)
+            notifier.post(settings.ntfy_topic_url, title, "\n".join(lines))
         except NotifierError as error:
-            alert.channel_note = f"Not posted: {error}."
-        else:
+            note = f"Summary not posted: {error}."
+    posted_note = f"Held for quiet hours. In the {clock(now)} summary."
+    for alert in held:
+        alert.summary_at = now
+        if note is None:
             alert.channel_posted_at = now
+            alert.channel_note = posted_note
+        else:
+            alert.channel_note = f"Held for quiet hours. {note}"
+    session.flush()
+    return held
+
+
+def send_test_alert(
+    session: Session, settings: NetworkSettings, notifier: Notifier, now: datetime
+) -> Alert:
+    """Send test (R55): a test alert in chat and posted to the channel, even in quiet hours."""
+    alert = Alert(activity_id=None, kind="test", text=TEST_TEXT, changed_at=now, sent_at=now)
+    session.add(alert)
+    session.flush()
+    session.add(
+        ChatMessage(at=now, author="outpost", kind="alert", text=TEST_TEXT, alert_id=alert.id)
+    )
+    _post(settings, notifier, alert, now)
+    session.flush()
+    return alert
 
 
 # --- The alerts a check raises -----------------------------------------------------------------
