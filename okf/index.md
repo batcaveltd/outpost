@@ -4,7 +4,7 @@ okf_version: "0.2"
 
 # Architecture
 
-* [outpost architecture](architecture.md) - Which services make up outpost, how does a request reach the API, and how are sign-in and the home-network guard enforced?
+* [outpost architecture](architecture.md) - Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, and how does the monitor loop find the range, scan and record No data?
 
 # Reference
 

@@ -51,6 +51,8 @@ services:
     command: ["python", "-m", "app.network.monitor"]
     environment:
       <<: *backend-env
+      # Docker on macOS cannot see the LAN's hardware addresses; read backend/dev/fake_network.json.
+      SCANNER: fake
     volumes:
       - ./backend:/srv/backend
     depends_on:

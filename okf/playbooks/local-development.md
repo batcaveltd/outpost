@@ -1,9 +1,9 @@
 ---
 type: Playbook
 title: Local development
-description: How do I start outpost locally, sign in, run its tests and linters, change the schema, and reset the database?
+description: How do I start outpost locally, sign in, simulate devices with the fake scanner, run its tests and linters, change the schema, and reset the database?
 tags: [playbook, development, docker]
-generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T13:41:52Z' }
+generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
 ---
 
@@ -17,13 +17,27 @@ Docker (with Compose) and `make`. Python, Node, and their dependencies live in t
    applies migrations, seeds the dev password, and waits until all four are healthy.
    If another stack holds 8003 or 5176: `make up API_PORT=8010 WEB_PORT=5183` (pass the
    same values to `make test`, `make lint` and `make health`).
-2. Open http://localhost:5176 and sign in with `outpost-dev`.
+2. Open http://localhost:5176 and sign in with `outpost-dev`. The seed also confirms the
+   range `192.168.1.0/24` and adds the mock devices, so the header reads "Checking".
 3. Edit code. The API reloads on save (`backend/app/`), the UI hot-swaps (`frontend/src/`).
 4. `make test` — pytest against a scratch `outpost_test` database built by the real
    migrations, each test inside a rolled-back transaction, then vitest.
 5. `make lint` — ruff, `ruff format --check`, and `tsc`. `make fmt` fixes formatting.
 6. `make down` when finished. `make reset` also deletes the database volume, so the next
    start seeds the dev password again.
+
+# Simulating the network
+
+Docker on macOS cannot see hardware addresses on the LAN, so the dev `monitor` runs with
+`SCANNER=fake` and reads `backend/dev/fake_network.json` on every check. Set a device's
+`"answers"` to `false` to take it off the network (a watched one turns Down after its
+down-after time), change its `"ip_address"` to record an IP change, add an entry to see a
+New device, or set the router's entry to `false` to get a No data period. Follow it with
+`docker compose logs -f monitor` and `make psql`.
+
+To see the first-run range page, clear the range: `make psql`, then
+`DELETE FROM network_settings WHERE key = 'network_range';`. The header then says it is
+waiting, and links to `/range`.
 
 # Changing the schema
 

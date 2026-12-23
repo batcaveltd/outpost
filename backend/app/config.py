@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from ipaddress import IPv4Network, IPv6Network, ip_network
+from typing import Literal
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings
@@ -27,6 +28,12 @@ class Settings(BaseSettings):
     session_days: int = 30
     # Development only: seeds the fixed dev password. Never set in production.
     dev_seed: bool = False
+    # How the monitor finds devices: `arp` runs arp-scan (needs a Linux host and NET_RAW);
+    # `fake` reads `fake_network_file`, for development where Docker cannot see the LAN.
+    scanner: Literal["arp", "fake"] = "arp"
+    fake_network_file: str = "dev/fake_network.json"
+    # Where the monitor reads its own interface, range and gateway.
+    route_table_file: str = "/proc/net/route"
 
     @field_validator("allowed_client_networks", "trusted_proxy_networks")
     @classmethod

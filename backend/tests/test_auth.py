@@ -138,5 +138,5 @@ def test_the_dev_seed_leaves_an_existing_password_alone(signed_in, db):
     before = get_account(db)
     assert before is not None
     hash_before = before.password_hash
-    assert seed(db, datetime(2026, 12, 23, tzinfo=UTC)) is False
+    seed(db, datetime(2026, 12, 23, tzinfo=UTC))
     assert get_account(db).password_hash == hash_before

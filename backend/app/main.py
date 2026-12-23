@@ -7,6 +7,7 @@ from app.auth.routes import router as auth_router
 from app.config import get_settings, parse_networks
 from app.core.home_network import HomeNetworkOnly
 from app.db import get_session
+from app.network.routes import router as network_router
 from app.network.settings import router as network_settings_router
 
 settings = get_settings()
@@ -18,6 +19,7 @@ app.add_middleware(
 )
 app.include_router(auth_router)
 app.include_router(network_settings_router)
+app.include_router(network_router)
 
 
 @app.get("/healthz")

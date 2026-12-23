@@ -1,0 +1,235 @@
+"""The Network module's records: devices, their addresses, checks, states, No data and activity.
+
+Migration `0004` creates these tables; the invariants below are mirrored there.
+"""
+
+import uuid
+from datetime import datetime
+from ipaddress import IPv4Address
+from typing import Any
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+    true,
+)
+from sqlalchemy.dialects.postgresql import INET, JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db import Base
+
+REVIEW_STATES = ("new", "kept", "not_recognized")
+DEVICE_STATES = ("up", "down", "online", "away")
+CHECK_OUTCOMES = ("ok", "gateway_silent")
+NO_DATA_REASONS = ("monitor_off", "gateway_silent")
+ACTIVITY_KINDS = ("device_new", "ip_changed", "state_changed", "no_data")
+ACTIVITY_SOURCES = ("monitor", "web", "chat")
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(v) for v in values)})"
+
+
+class MonitorState(Base):
+    """The one row describing the monitor itself: its heartbeat, last check and range."""
+
+    __tablename__ = "network_monitor_state"
+    __table_args__ = (
+        UniqueConstraint("singleton", name="network_monitor_state_singleton_key"),
+        CheckConstraint("singleton", name="network_monitor_state_singleton_true"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    singleton: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # Last time the monitor loop was alive; a gap longer than two check intervals is No data.
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_check_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_check_finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The range worked out from the monitor's own address, offered at first start (R1).
+    range_found: Mapped[str | None] = mapped_column(String(18))
+    range_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Device(Base):
+    """One thing on the network. Identified by its addresses' hardware addresses, never an IP."""
+
+    __tablename__ = "network_devices"
+    __table_args__ = (
+        CheckConstraint(_in("review_state", REVIEW_STATES), name="network_devices_review_state"),
+        CheckConstraint(_in("state", DEVICE_STATES), name="network_devices_state"),
+        CheckConstraint(
+            "down_after_minutes IS NULL OR down_after_minutes BETWEEN 1 AND 1440",
+            name="network_devices_down_after_minutes",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # Chris's name and notes. The monitor never writes either (R37).
+    name: Mapped[str | None] = mapped_column(String(120))
+    notes: Mapped[str | None] = mapped_column(Text)
+    review_state: Mapped[str] = mapped_column(String(16))
+    watched: Mapped[bool]
+    # Null means the `down_after_minutes` setting applies.
+    down_after_minutes: Mapped[int | None] = mapped_column(Integer)
+    muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Last check the device answered.
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # First check it missed since it last answered; null while it answers.
+    first_missed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    state: Mapped[str] = mapped_column(String(8))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Address(Base):
+    """A hardware address. It belongs to exactly one device; a device has one or more."""
+
+    __tablename__ = "network_addresses"
+    __table_args__ = (
+        UniqueConstraint("hardware_address", name="network_addresses_hardware_address_key"),
+        CheckConstraint(
+            "hardware_address ~ '^([0-9a-f]{2}:){5}[0-9a-f]{2}$'",
+            name="network_addresses_hardware_address_format",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    device_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("network_devices.id", ondelete="CASCADE"), index=True
+    )
+    # Lower case, colon separated.
+    hardware_address: Mapped[str] = mapped_column(String(17))
+    is_private: Mapped[bool]
+    maker: Mapped[str | None] = mapped_column(String(200))
+    reported_name: Mapped[str | None] = mapped_column(String(255))
+    ip_address: Mapped[IPv4Address] = mapped_column(INET)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class IpHistory(Base):
+    """An IP address a hardware address answered from, and when."""
+
+    __tablename__ = "network_ip_history"
+    __table_args__ = (
+        CheckConstraint("last_seen_at >= first_seen_at", name="network_ip_history_order"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    address_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("network_addresses.id", ondelete="CASCADE"), index=True
+    )
+    ip_address: Mapped[IPv4Address] = mapped_column(INET)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Check(Base):
+    """One pass over the confirmed range."""
+
+    __tablename__ = "network_checks"
+    __table_args__ = (
+        CheckConstraint(_in("outcome", CHECK_OUTCOMES), name="network_checks_outcome"),
+        CheckConstraint("finished_at >= started_at", name="network_checks_order"),
+        CheckConstraint("devices_answering >= 0", name="network_checks_devices_answering"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    network_range: Mapped[str] = mapped_column(String(18))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    devices_answering: Mapped[int] = mapped_column(Integer)
+    outcome: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StatePeriod(Base):
+    """A stretch of time one device spent in one state. Outages are the `down` periods."""
+
+    __tablename__ = "network_state_periods"
+    __table_args__ = (
+        CheckConstraint(_in("state", DEVICE_STATES), name="network_state_periods_state"),
+        CheckConstraint(
+            "ended_at IS NULL OR ended_at >= started_at", name="network_state_periods_order"
+        ),
+        # One open period per device.
+        Index(
+            "network_state_periods_one_open",
+            "device_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    device_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("network_devices.id", ondelete="CASCADE"), index=True
+    )
+    state: Mapped[str] = mapped_column(String(8))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class NoDataPeriod(Base):
+    """A stretch when the monitor was off or could not reach the router (R19, R20)."""
+
+    __tablename__ = "network_no_data_periods"
+    __table_args__ = (
+        CheckConstraint(_in("reason", NO_DATA_REASONS), name="network_no_data_periods_reason"),
+        CheckConstraint(
+            "ended_at IS NULL OR ended_at >= started_at", name="network_no_data_periods_order"
+        ),
+        # At most one open period per reason.
+        Index(
+            "network_no_data_periods_one_open",
+            "reason",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    reason: Mapped[str] = mapped_column(String(16))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Activity(Base):
+    """One entry in Activity: a state change, a new device, an IP change, a No data period."""
+
+    __tablename__ = "network_activity"
+    __table_args__ = (
+        CheckConstraint(_in("kind", ACTIVITY_KINDS), name="network_activity_kind"),
+        CheckConstraint(_in("source", ACTIVITY_SOURCES), name="network_activity_source"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    device_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("network_devices.id", ondelete="CASCADE"), index=True
+    )
+    no_data_period_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("network_no_data_periods.id", ondelete="CASCADE"), index=True
+    )
+    detail: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(16))
+    before: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    after: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

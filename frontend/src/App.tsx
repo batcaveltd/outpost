@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { type AuthState, getAuthState, messageOf, signOut } from "./api";
 import { Header } from "./components/Header";
+import { ConfirmRange } from "./pages/ConfirmRange";
 import { Overview } from "./pages/Overview";
 import { SetPassword } from "./pages/SetPassword";
 import { Settings } from "./pages/Settings";
@@ -10,6 +11,7 @@ import { SignIn } from "./pages/SignIn";
 export function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [monitorRefresh, setMonitorRefresh] = useState(0);
 
   const load = useCallback(() => {
     setError(null);
@@ -52,9 +54,10 @@ export function App() {
 
   return (
     <BrowserRouter>
-      <Header onSignOut={handleSignOut} />
+      <Header onSignOut={handleSignOut} monitorRefresh={monitorRefresh} />
       <Routes>
         <Route path="/settings" element={<Settings />} />
+        <Route path="/range" element={<ConfirmRange onConfirmed={() => setMonitorRefresh((n) => n + 1)} />} />
         <Route path="*" element={<Overview />} />
       </Routes>
     </BrowserRouter>
