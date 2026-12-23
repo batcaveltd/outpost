@@ -2,7 +2,7 @@
 type: Work Order
 id: WO-0006
 title: Add quiet hours, the test alert, the measures, retention and the production stack
-status: planned
+status: built
 branch: wo/0006-add-quiet-hours-the-test-alert-the-measures-rete
 kind: feature
 prd: PRD-0001
