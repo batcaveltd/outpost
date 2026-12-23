@@ -1,7 +1,7 @@
 ---
 type: Reference
-title: command_control overview
-description: What command_control is, how it is laid out, and how to run it.
+title: outpost overview
+description: What outpost is, how it is laid out, and how to run it.
 tags:
 - overview
 generated:

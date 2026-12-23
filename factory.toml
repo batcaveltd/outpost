@@ -1,5 +1,5 @@
 [project]
-name = "command_control"
+name = "outpost"
 description = ""
 okf = "okf"              # OKF bundle path relative to repo root
 default_branch = "main"
