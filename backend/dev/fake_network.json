@@ -1,0 +1,16 @@
+{
+  "_comment": "Read by the monitor each check when SCANNER=fake (compose only). Set \"answers\": false to take a device off the network. Every address is invented.",
+  "gateway": "192.168.1.1",
+  "devices": [
+    {"hardware_address": "74:83:c2:10:00:01", "ip_address": "192.168.1.1", "maker": "Ubiquiti", "reported_name": "UDM-Pro", "answers": true},
+    {"hardware_address": "00:11:32:aa:20:10", "ip_address": "192.168.1.10", "maker": "Synology", "reported_name": "DS920", "answers": true},
+    {"hardware_address": "ec:71:db:3c:61:61", "ip_address": "192.168.1.61", "maker": "Reolink", "reported_name": null, "answers": true},
+    {"hardware_address": "44:61:32:35:00:35", "ip_address": "192.168.1.35", "maker": "ecobee", "reported_name": null, "answers": true},
+    {"hardware_address": "00:80:77:42:42:42", "ip_address": "192.168.1.42", "maker": "Brother", "reported_name": "BRN008077", "answers": false},
+    {"hardware_address": "3c:22:fb:24:24:24", "ip_address": "192.168.1.24", "maker": "Apple", "reported_name": "chris-laptop", "answers": true},
+    {"hardware_address": "a8:23:fe:70:70:70", "ip_address": "192.168.1.70", "maker": "LG", "reported_name": null, "answers": false},
+    {"hardware_address": "7c:9e:bd:55:01:3a", "ip_address": "192.168.1.112", "maker": null, "reported_name": null, "answers": false},
+    {"hardware_address": "a4:cf:12:4f:2a:90", "ip_address": "192.168.1.83", "maker": "Espressif", "reported_name": "esp-4f2a", "answers": true},
+    {"hardware_address": "da:31:7b:02:c4:6e", "ip_address": "192.168.1.97", "maker": null, "reported_name": null, "answers": true}
+  ]
+}

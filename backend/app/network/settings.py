@@ -36,6 +36,17 @@ class NetworkSetting(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+def validate_range(value: str) -> str:
+    """An IPv4 range the monitor may scan: a network address with a /16 to /30 prefix."""
+    try:
+        network = IPv4Network(value, strict=True)
+    except ValueError as error:
+        raise ValueError("Use an IPv4 range such as 192.168.1.0/24") from error
+    if not 16 <= network.prefixlen <= 30:
+        raise ValueError("The range must be between /16 and /30")
+    return str(network)
+
+
 class QuietHours(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -71,15 +82,7 @@ class NetworkSettings(BaseModel):
     @field_validator("network_range")
     @classmethod
     def _ipv4_range(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        try:
-            network = IPv4Network(value, strict=True)
-        except ValueError as error:
-            raise ValueError("Use an IPv4 range such as 192.168.1.0/24") from error
-        if not 16 <= network.prefixlen <= 30:
-            raise ValueError("The range must be between /16 and /30")
-        return str(network)
+        return None if value is None else validate_range(value)
 
     @field_validator("ntfy_topic_url")
     @classmethod
