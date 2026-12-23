@@ -33,5 +33,5 @@ See [architecture](/architecture.md) and [data model](/data-model.md).
 
 # Run it
 
-`make up`, then open http://localhost:5173 and sign in with `outpost-dev` (the dev seed).
+`make up`, then open http://localhost:5176 and sign in with `outpost-dev` (the dev seed).
 Details in [local development](/playbooks/local-development.md).

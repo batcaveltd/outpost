@@ -5,7 +5,7 @@ are up, and alerts when something goes down or a new device joins. FastAPI, Reac
 
 ## Commands
 
-- `make up` / `make down` — dev stack with hot reload: `db`, `api` (:8000), `web` (:5173),
+- `make up` / `make down` — dev stack with hot reload: `db`, `api` (:8003), `web` (:5176),
   `monitor`. Postgres is not published; use `make psql`. `API_PORT=… WEB_PORT=… make up`
   moves the host ports when another stack holds them.
 - `make test` — pytest against a real Postgres, and vitest. `make lint` — ruff, format check, tsc.

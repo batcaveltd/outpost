@@ -25,10 +25,10 @@ demo:
 acceptance:
 - id: AC1
   text: The API answers `/healthz` with 200 only when it can query Postgres.
-  verify: curl -fsS http://localhost:8000/healthz
+  verify: curl -fsS http://localhost:8003/healthz
 - id: AC2
   text: A versioned route called without a session returns 401.
-  verify: curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/api/v1/network/settings | grep
+  verify: curl -s -o /dev/null -w "%{http_code}" http://localhost:8003/api/v1/network/settings | grep
     -qx 401
 - id: AC3
   text: The password can be set once at first start, is stored only as a hash, signs Chris in, and can

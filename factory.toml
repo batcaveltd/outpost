@@ -13,5 +13,5 @@ lint = "make lint"
 health = "make health"   # exits 0 when the running app is healthy
 
 [urls]
-app = "http://localhost:5173"
-api = "http://localhost:8000"
+app = "http://localhost:5176"
+api = "http://localhost:8003"

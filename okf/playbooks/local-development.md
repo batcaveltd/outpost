@@ -15,9 +15,9 @@ Docker (with Compose) and `make`. Python, Node, and their dependencies live in t
 
 1. `make up` — builds the images on first run, starts `db`, `api`, `monitor` and `web`,
    applies migrations, seeds the dev password, and waits until all four are healthy.
-   If another stack holds 8000 or 5173: `make up API_PORT=8010 WEB_PORT=5183` (pass the
+   If another stack holds 8003 or 5176: `make up API_PORT=8010 WEB_PORT=5183` (pass the
    same values to `make test`, `make lint` and `make health`).
-2. Open http://localhost:5173 and sign in with `outpost-dev`.
+2. Open http://localhost:5176 and sign in with `outpost-dev`.
 3. Edit code. The API reloads on save (`backend/app/`), the UI hot-swaps (`frontend/src/`).
 4. `make test` — pytest against a scratch `outpost_test` database built by the real
    migrations, each test inside a rolled-back transaction, then vitest.

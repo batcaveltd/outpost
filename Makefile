@@ -2,8 +2,8 @@
 COMPOSE := docker compose
 API := $(COMPOSE) exec -T api
 WEB := $(COMPOSE) exec -T web
-API_PORT ?= 8000
-WEB_PORT ?= 5173
+API_PORT ?= 8003
+WEB_PORT ?= 5176
 export API_PORT WEB_PORT
 
 help: ## List targets

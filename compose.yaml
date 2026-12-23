@@ -2,8 +2,10 @@
 # the API and Vite hot-swaps the UI. Images, language versions, and locked dependencies
 # are the same ones the `prod` targets ship.
 #
-# Host ports default to 8000 (API) and 5173 (UI). Set API_PORT / WEB_PORT to move them when
-# another stack holds those ports; the Makefile's `health` target reads the same variables.
+# Host ports default to 8003 (API) and 5176 (UI), because other projects on the development
+# machine hold 8000-8002 and 5173-5175. factory.toml [urls] names the same ports. Set
+# API_PORT / WEB_PORT to move them when another stack holds those; the Makefile's `health`
+# target reads the same variables.
 name: outpost
 
 x-backend-env: &backend-env
@@ -34,7 +36,7 @@ services:
       DEV_SEED: "true"   # sets the dev password `outpost-dev`; never set in production
     volumes:
       - ./backend:/srv/backend
-    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    ports: ["127.0.0.1:${API_PORT:-8003}:8000"]
     depends_on:
       db: { condition: service_healthy }
     healthcheck:
@@ -66,7 +68,7 @@ services:
     volumes:
       - ./frontend:/srv/frontend
       - web-node-modules:/srv/frontend/node_modules
-    ports: ["127.0.0.1:${WEB_PORT:-5173}:5173"]
+    ports: ["127.0.0.1:${WEB_PORT:-5176}:5173"]
     depends_on:
       api: { condition: service_healthy }
     healthcheck:

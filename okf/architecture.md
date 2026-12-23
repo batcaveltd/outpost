@@ -12,9 +12,9 @@ status: draft
 | Service | Code | Dev address | Role |
 |---|---|---|---|
 | `db` | — | not published (`make psql`) | Postgres 19. Schema is owned by Alembic migrations. |
-| `api` | `backend/` | http://localhost:8000 | FastAPI on Python 3.14; owns all data access. Runs migrations and the dev seed on start. |
+| `api` | `backend/` | http://localhost:8003 | FastAPI on Python 3.14; owns all data access. Runs migrations and the dev seed on start. |
 | `monitor` | `backend/` | — | Same image as `api`, command `python -m app.network.monitor`. Until checks exist it only writes a heartbeat file its health check reads. |
-| `web` | `frontend/` | http://localhost:5173 | React 19 + TypeScript, built with Vite. |
+| `web` | `frontend/` | http://localhost:5176 | React 19 + TypeScript, built with Vite. |
 
 `API_PORT` and `WEB_PORT` move the host ports in `compose.yaml` and the Makefile.
 
