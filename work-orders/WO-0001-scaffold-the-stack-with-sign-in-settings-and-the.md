@@ -2,7 +2,7 @@
 type: Work Order
 id: WO-0001
 title: Scaffold the stack with sign-in, settings and the app shell
-status: in_review
+status: proof_failed
 branch: wo/0001-scaffold-the-stack-with-sign-in-settings-and-the
 kind: feature
 prd: PRD-0001
