@@ -1,0 +1,123 @@
+# Production: the whole application on the Linux machine that watches the home network.
+#
+#   docker compose -f infra/compose.prod.yaml up -d --build --wait
+#
+# Images are the `prod` targets of the same Dockerfiles the dev stack uses. Every value comes
+# from the environment, read from `infra/.env` (copy `infra/.env.example`). Nothing here seeds
+# dev data or a password: the first visit shows the set-password screen (R66).
+# How to run, update, stop and back up: docs/running-in-docker.md.
+# Its own project name, so it never shares containers or volumes with the dev stack.
+name: outpost-prod
+
+x-backend-env: &backend-env
+  APP_NAME: outpost
+  # Clients the site answers (R62): the home LAN and this machine.
+  ALLOWED_CLIENT_NETWORKS: ${HOME_NETWORK:?set HOME_NETWORK in infra/.env},127.0.0.0/8,::1/128
+  # Only the web container's X-Forwarded-For is believed; it sits on the network below.
+  TRUSTED_PROXY_NETWORKS: ${COMPOSE_SUBNET:-172.30.57.0/24}
+  # Plain HTTP on the home network; set true only behind HTTPS.
+  SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+  TZ: ${TZ:-UTC}
+  CHAT_MODEL: ${CHAT_MODEL:-qwen3:8b}
+
+services:
+  db:
+    image: postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: outpost
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in infra/.env}
+      POSTGRES_DB: outpost
+    volumes:
+      - db-data:/var/lib/postgresql   # postgres 18+ keeps its data one level up from .../data
+    # Published on this machine's loopback only, for the monitor on the host network.
+    ports: ["127.0.0.1:${DB_HOST_PORT:-5432}:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U outpost -d outpost"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: { context: ../backend, target: prod }
+    image: outpost-api:prod
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgresql+psycopg://outpost:${POSTGRES_PASSWORD}@db:5432/outpost
+      CHAT_MODEL_URL: http://ollama:11434
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz')"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+  # Scans the LAN with arp-scan, so it shares the host's network stack and may open a raw
+  # socket. It reaches the database on the loopback port published above.
+  monitor:
+    image: outpost-api:prod
+    command: ["python", "-m", "app.network.monitor"]
+    restart: unless-stopped
+    network_mode: host
+    cap_add: [NET_RAW]
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgresql+psycopg://outpost:${POSTGRES_PASSWORD}@127.0.0.1:${DB_HOST_PORT:-5432}/outpost
+      SCANNER: arp
+    depends_on:
+      db: { condition: service_healthy }
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.network.monitor", "--healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+
+  # The local chat model server (PLAN-0001 Q3). No published port. Pull the model once:
+  #   docker compose -f infra/compose.prod.yaml exec ollama ollama pull qwen3:8b
+  ollama:
+    image: ollama/ollama:0.40.25
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    # With an NVIDIA GPU and the NVIDIA container toolkit, uncomment to use the GPU:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - { driver: nvidia, count: all, capabilities: [gpu] }
+
+  web:
+    build: { context: ../frontend, target: prod }
+    image: outpost-web:prod
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: api:8000
+    # Answers on the LAN; the api's home-network guard turns away anyone else.
+    ports: ["${WEB_PORT:-80}:80"]
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${COMPOSE_SUBNET:-172.30.57.0/24}
+
+volumes:
+  db-data:
+  ollama-models:
