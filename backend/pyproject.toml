@@ -1,0 +1,28 @@
+[project]
+name = "outpost-backend"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "alembic",
+    "argon2-cffi",
+    "fastapi",
+    "httpx",
+    "psycopg[binary]",
+    "pydantic-settings",
+    "sqlalchemy>=2",
+    "uvicorn[standard]",
+]
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008"]

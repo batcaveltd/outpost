@@ -1,0 +1,17 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The same containers a developer runs: make up, then tests and lint inside them.
+      - run: make test
+      - run: make lint
+      - if: failure()
+        run: docker compose logs --tail 200
