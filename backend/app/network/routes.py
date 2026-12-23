@@ -1,16 +1,47 @@
-"""Monitor status for the header (R9) and the first-run range confirmation (R1)."""
+"""Network routes: monitor status for the header (R9), the first-run range confirmation (R1),
+and the overview, device and Review routes that call `devices.py` and `review.py`."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Literal
+from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy.orm import Session
 
 from app.auth.deps import current_account
 from app.db import get_session
 from app.network.checks import monitor_state
+from app.network.devices import (
+    DeviceConflict,
+    DeviceDetail,
+    DeviceFilter,
+    DeviceInvalid,
+    DeviceList,
+    DeviceNotFound,
+    DeviceUpdate,
+    MuteRequest,
+    Overview,
+    list_devices,
+    mute_device,
+    read_device,
+    read_overview,
+    remove_device,
+    update_device,
+)
 from app.network.monitor import heartbeat_gap
+from app.network.review import (
+    KeepRequest,
+    MergeRequest,
+    ReviewList,
+    keep_devices,
+    mark_not_recognized,
+    merge_device,
+    read_review,
+)
 from app.network.settings import (
     NetworkSettingsUpdate,
     read_settings,
@@ -99,3 +130,98 @@ def post_range_confirm(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "The range is already confirmed; change it in Settings"
         ) from error
+
+
+# --- Overview, devices and Review (work order C) ---------------------------------------------
+
+
+@contextmanager
+def device_errors() -> Iterator[None]:
+    """Map the device services' domain exceptions to status codes."""
+    try:
+        yield
+    except DeviceNotFound as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such device") from error
+    except DeviceConflict as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
+    except DeviceInvalid as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+
+
+def time_zone(tz: str = Query("UTC", max_length=64)) -> ZoneInfo:
+    """The browser's time zone, which decides where "today" starts (R15)."""
+    try:
+        return ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError) as error:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, f"Unknown time zone: {tz}"
+        ) from error
+
+
+@router.get("/overview")
+def get_overview(
+    tz: ZoneInfo = Depends(time_zone), session: Session = Depends(get_session)
+) -> Overview:
+    return read_overview(session, datetime.now(UTC), tz)
+
+
+@router.get("/devices")
+def get_devices(
+    device_filter: DeviceFilter = Query("all", alias="filter"),
+    q: str = Query("", max_length=100),
+    session: Session = Depends(get_session),
+) -> DeviceList:
+    return list_devices(session, datetime.now(UTC), device_filter, q)
+
+
+@router.get("/devices/{device_id}")
+def get_device_page(device_id: UUID, session: Session = Depends(get_session)) -> DeviceDetail:
+    with device_errors():
+        return read_device(session, device_id, datetime.now(UTC))
+
+
+@router.patch("/devices/{device_id}")
+def patch_device(
+    device_id: UUID, body: DeviceUpdate, session: Session = Depends(get_session)
+) -> DeviceDetail:
+    with device_errors():
+        return update_device(session, device_id, body, datetime.now(UTC), "web")
+
+
+@router.delete("/devices/{device_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_device(device_id: UUID, session: Session = Depends(get_session)) -> None:
+    with device_errors():
+        remove_device(session, device_id, datetime.now(UTC), "web")
+
+
+@router.post("/devices/{device_id}/mute")
+def post_mute(
+    device_id: UUID, body: MuteRequest, session: Session = Depends(get_session)
+) -> DeviceDetail:
+    with device_errors():
+        return mute_device(session, device_id, body.minutes, datetime.now(UTC), "web")
+
+
+@router.get("/review")
+def get_review(session: Session = Depends(get_session)) -> ReviewList:
+    return read_review(session)
+
+
+@router.post("/review/keep")
+def post_keep(body: KeepRequest, session: Session = Depends(get_session)) -> ReviewList:
+    with device_errors():
+        return keep_devices(session, body, datetime.now(UTC), "web")
+
+
+@router.post("/devices/{device_id}/merge")
+def post_merge(
+    device_id: UUID, body: MergeRequest, session: Session = Depends(get_session)
+) -> ReviewList:
+    with device_errors():
+        return merge_device(session, device_id, body.into_device_id, datetime.now(UTC), "web")
+
+
+@router.post("/devices/{device_id}/not-recognized")
+def post_not_recognized(device_id: UUID, session: Session = Depends(get_session)) -> ReviewList:
+    with device_errors():
+        return mark_not_recognized(session, device_id, datetime.now(UTC), "web")
