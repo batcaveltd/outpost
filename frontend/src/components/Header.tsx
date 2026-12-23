@@ -1,11 +1,12 @@
 import { NavLink } from "react-router-dom";
+import { MonitorStatus } from "./MonitorStatus";
 
-type Props = { onSignOut: () => void };
+type Props = { onSignOut: () => void; monitorRefresh?: number };
 
 const linkClass = ({ isActive }: { isActive: boolean }) => (isActive ? "on" : "");
 
 /** The app header. Network is the only module in release 1 (R63); the label does not open a list. */
-export function Header({ onSignOut }: Props) {
+export function Header({ onSignOut, monitorRefresh = 0 }: Props) {
   return (
     <header className="top">
       <span className="brand">Outpost</span>
@@ -21,6 +22,7 @@ export function Header({ onSignOut }: Props) {
         </NavLink>
       </nav>
       <span className="header-end">
+        <MonitorStatus refresh={monitorRefresh} />
         <button type="button" onClick={onSignOut}>
           Sign out
         </button>
