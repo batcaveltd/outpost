@@ -35,6 +35,7 @@ from app.network.devices import (
     DeviceUpdate,
     MuteRequest,
     Overview,
+    Source,
     list_devices,
     mute_device,
     read_device,
@@ -57,6 +58,13 @@ from app.network.settings import (
     read_settings,
     update_settings,
     validate_range,
+)
+from app.network.undo import (
+    UndoNotFound,
+    UndoResult,
+    UndoUnavailable,
+    record_undo_in_chat,
+    undo_change,
 )
 
 
@@ -250,6 +258,31 @@ def get_activity(
 ) -> ActivityPage:
     with device_errors():
         return list_activity(session, activity_filter, device_id, limit, offset)
+
+
+class UndoRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Where Chris pressed Undo: its Activity entry (web) or the change's message in chat.
+    source: Source = "web"
+
+
+@router.post("/activity/{activity_id}/undo")
+def post_undo(
+    activity_id: UUID,
+    body: UndoRequest | None = None,
+    session: Session = Depends(get_session),
+) -> UndoResult:
+    source = body.source if body is not None else "web"
+    try:
+        result = undo_change(session, activity_id, datetime.now(UTC), source)
+    except UndoNotFound as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such change") from error
+    except UndoUnavailable as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, error.reason) from error
+    if source == "chat":
+        record_undo_in_chat(session, result, datetime.now(UTC))
+    return result
 
 
 @router.post("/alerts/{alert_id}/false-alarm")

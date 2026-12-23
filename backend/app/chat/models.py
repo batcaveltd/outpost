@@ -1,7 +1,9 @@
-"""Chat messages, shared by every module. Migration `0006` creates the table.
+"""Chat messages, shared by every module. Migrations `0006` and `0007` create the table.
 
-Alerts (R42) and the restart summary (R21) are written by the Network module; work order E
-adds Chris's questions and the answers, with their sources and changes.
+Alerts (R42), the restart summary (R21) and the first-scan message (R2) are written by the
+Network module; `app.chat.service` writes Chris's questions and the answers, with the records
+they came from (`sources`), the changes they made (`changes`) and the devices a request
+matched (`matches`).
 """
 
 import uuid
@@ -15,14 +17,17 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base
 
 AUTHORS = ("outpost", "chris")
-MESSAGE_KINDS = ("alert", "summary")
+MESSAGE_KINDS = ("alert", "summary", "first_scan", "question", "answer")
 
 
 class ChatMessage(Base):
     __tablename__ = "chat_messages"
     __table_args__ = (
         CheckConstraint("author IN ('outpost', 'chris')", name="chat_messages_author"),
-        CheckConstraint("kind IN ('alert', 'summary')", name="chat_messages_kind"),
+        CheckConstraint(
+            "kind IN ('alert', 'summary', 'first_scan', 'question', 'answer')",
+            name="chat_messages_kind",
+        ),
         UniqueConstraint("alert_id", name="chat_messages_alert_id_key"),
     )
 
@@ -33,6 +38,7 @@ class ChatMessage(Base):
     text: Mapped[str] = mapped_column(Text)
     sources: Mapped[list[Any] | None] = mapped_column(JSONB)
     changes: Mapped[list[Any] | None] = mapped_column(JSONB)
+    matches: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     alert_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("network_alerts.id", ondelete="SET NULL")
     )

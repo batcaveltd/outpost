@@ -17,7 +17,8 @@ State rules (PRD R10, R13, Q10):
 
 Alerts (rules in `alerts.py`): Down, Up, a new hardware address, and a Not recognized
 device back after more than its down-after time (R31). The first check after a heartbeat gap
-also writes the restart summary to chat (R21).
+also writes the restart summary to chat (R21), and the first scan writes how many devices it
+found (R2).
 """
 
 from dataclasses import dataclass
@@ -36,6 +37,7 @@ from app.network.alerts import (
     alert_up,
     clock,
     default_notifier,
+    first_scan_message,
     length,
     restart_summary,
 )
@@ -462,6 +464,8 @@ def run_check(
         period, entry = restart
         assert period.ended_at is not None
         restart_summary(session, entry, period.ended_at - period.started_at, changes, now)
+    if first_scan:
+        first_scan_message(session, new_devices, now)
 
     return _finish(session, network, started_at, now, "ok", len(answered), new_devices)
 
