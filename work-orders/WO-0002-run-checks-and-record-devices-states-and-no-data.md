@@ -2,7 +2,7 @@
 type: Work Order
 id: WO-0002
 title: Run checks and record devices, states and No data
-status: in_review
+status: proven
 branch: wo/0002-run-checks-and-record-devices-states-and-no-data
 kind: feature
 prd: PRD-0001
