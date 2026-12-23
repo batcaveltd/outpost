@@ -21,9 +21,11 @@ from app.network.activity import (
     AlertNotFound,
     AlertNotSent,
     AlertRead,
+    alert_read,
     list_activity,
     mark_false_alarm,
 )
+from app.network.alerts import default_notifier, send_test_alert
 from app.network.checks import monitor_state
 from app.network.devices import (
     DeviceConflict,
@@ -43,7 +45,9 @@ from app.network.devices import (
     remove_device,
     update_device,
 )
+from app.network.measures import Measures, read_measures
 from app.network.monitor import heartbeat_gap
+from app.network.notifier import Notifier
 from app.network.review import (
     KeepRequest,
     MergeRequest,
@@ -283,6 +287,24 @@ def post_undo(
     if source == "chat":
         record_undo_in_chat(session, result, datetime.now(UTC))
     return result
+
+
+def get_notifier() -> Notifier:
+    """The notification channel; tests override this with a stub at the HTTP boundary."""
+    return default_notifier()
+
+
+@router.post("/alerts/test", status_code=status.HTTP_201_CREATED)
+def post_test_alert(
+    session: Session = Depends(get_session), notifier: Notifier = Depends(get_notifier)
+) -> AlertRead:
+    settings = read_settings(session).values
+    return alert_read(send_test_alert(session, settings, notifier, datetime.now(UTC)))
+
+
+@router.get("/measures")
+def get_measures(session: Session = Depends(get_session)) -> Measures:
+    return read_measures(session, datetime.now(UTC))
 
 
 @router.post("/alerts/{alert_id}/false-alarm")

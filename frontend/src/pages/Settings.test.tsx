@@ -27,20 +27,41 @@ function read(values: Partial<NetworkSettings> = {}) {
   return { values: { ...DEFAULTS, ...values }, changed_at: NEVER_CHANGED };
 }
 
+const MEASURES_URL = "/api/v1/network/measures";
+const MEASURES = {
+  window_days: 30,
+  since: "2026-11-20T12:00:00Z",
+  down_alert: { median_seconds: 41, alerts: 16 },
+  new_device_alert: { median_seconds: 75, alerts: 1 },
+  false_alarms: 1,
+  alerts_sent: 17,
+  no_data: { minutes: 26, periods: 2 },
+  review: { waiting: 2, oldest_since: null },
+};
+
+type Handler = (url: string, init?: RequestInit) => Promise<Response>;
+
+/** Stub `fetch`: the measures route answers `MEASURES`, every other call goes to `handler`. */
+function stubFetch(handler: Handler, measures: Handler = async () => reply(200, MEASURES)) {
+  const mock = vi.fn((url: string, init?: RequestInit) => (url === MEASURES_URL ? measures(url, init) : handler(url, init)));
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
 it("shows a loading state until the settings arrive", () => {
-  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+  stubFetch(vi.fn(() => new Promise<Response>(() => {})));
   render(<Settings />);
   expect(screen.getByRole("status").textContent).toBe("Loading settings…");
   expect(screen.queryByRole("button", { name: "Save settings" })).toBeNull();
 });
 
 it("shows an error when the settings cannot be loaded", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => reply(500, { detail: "Internal Server Error" })));
+  stubFetch(vi.fn(async () => reply(500, { detail: "Internal Server Error" })));
   render(<Settings />);
   const alert = await screen.findByRole("alert");
   expect(alert.textContent).toContain("Settings could not be loaded");
@@ -48,7 +69,7 @@ it("shows an error when the settings cannot be loaded", async () => {
 });
 
 it("shows every setting with its value", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => reply(200, read({ quiet_hours: { start: "23:00:00", end: "07:00:00" } }))));
+  stubFetch(vi.fn(async () => reply(200, read({ quiet_hours: { start: "23:00:00", end: "07:00:00" } }))));
   render(<Settings />);
   expect(((await screen.findByLabelText("Keep history for")) as HTMLInputElement).value).toBe("12");
   expect((screen.getByLabelText("Check every") as HTMLInputElement).value).toBe("60");
@@ -70,7 +91,7 @@ it("saves a change and says it was saved", async () => {
   const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
     init?.method === "PUT" ? reply(200, read({ retention_months: 6 })) : reply(200, read()),
   );
-  vi.stubGlobal("fetch", fetchMock);
+  stubFetch(fetchMock);
   render(<Settings />);
 
   fireEvent.change(await screen.findByLabelText("Keep history for"), { target: { value: "6" } });
@@ -94,7 +115,7 @@ it("lists the API's reasons when a value is rejected", async () => {
         })
       : reply(200, read()),
   );
-  vi.stubGlobal("fetch", fetchMock);
+  stubFetch(fetchMock);
   render(<Settings />);
 
   fireEvent.change(await screen.findByLabelText("Keep history for"), { target: { value: "0" } });
@@ -110,7 +131,7 @@ it("sends a blank number as typed so the API can name the field", async () => {
   const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
     init?.method === "PUT" ? reply(422, { detail: [] }) : reply(200, read()),
   );
-  vi.stubGlobal("fetch", fetchMock);
+  stubFetch(fetchMock);
   render(<Settings />);
 
   fireEvent.change(await screen.findByLabelText("Down after"), { target: { value: "" } });
@@ -126,7 +147,7 @@ it("changes the password from Settings", async () => {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
     url === "/api/v1/auth/password" && init?.method === "PUT" ? new Response(null, { status: 204 }) : reply(200, read()),
   );
-  vi.stubGlobal("fetch", fetchMock);
+  stubFetch(fetchMock);
   render(<Settings />);
 
   const form = await screen.findByRole("form", { name: "Change password" });
@@ -143,8 +164,7 @@ it("changes the password from Settings", async () => {
 });
 
 it("says so when the current password is wrong", async () => {
-  vi.stubGlobal(
-    "fetch",
+  stubFetch(
     vi.fn(async (url: string) =>
       url === "/api/v1/auth/password" ? reply(403, { detail: "The current password is wrong" }) : reply(200, read()),
     ),
@@ -157,4 +177,81 @@ it("says so when the current password is wrong", async () => {
   fireEvent.click(within(form).getByRole("button", { name: "Change password" }));
 
   expect((await within(form).findByRole("alert")).textContent).toBe("The current password is not right.");
+});
+
+const TEST_URL = "/api/v1/network/alerts/test";
+const TEST_ALERT = {
+  id: "7b0c1a52-3a4e-4d55-9f0b-6d2a3c1e9f10",
+  kind: "test",
+  text: "Test alert. Outpost reached chat.",
+  changed_at: "2026-12-20T12:00:00Z",
+  sent_at: "2026-12-20T12:00:00Z",
+  delay_seconds: 0,
+  reason_not_sent: null,
+  channel_posted_at: "2026-12-20T12:00:00Z",
+  channel_note: null,
+  combined_count: null,
+  false_alarm_at: null,
+};
+
+it("shows the five figures for the last 30 days", async () => {
+  stubFetch(vi.fn(async () => reply(200, read())));
+  render(<Settings />);
+
+  const figures = await screen.findByRole("region", { name: "How it is doing, last 30 days" });
+  expect(await within(figures).findByText("41 s")).toBeTruthy();
+  for (const title of [
+    "Time to a Down alert",
+    "Time to a new-device alert",
+    "False alarms",
+    "Monitor had no data",
+    "Waiting for review",
+  ]) {
+    expect(within(figures).getByRole("heading", { name: title })).toBeTruthy();
+  }
+  expect(within(figures).getByText("1 of 17")).toBeTruthy();
+});
+
+it("sends a test alert and confirms it was sent", async () => {
+  const fetchMock = stubFetch(
+    vi.fn(async (url: string) => (url === TEST_URL ? reply(201, TEST_ALERT) : reply(200, read()))),
+  );
+  render(<Settings />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
+
+  expect((await screen.findByRole("status")).textContent).toBe("Test alert sent to chat and to your phone.");
+  const post = fetchMock.mock.calls.find(([url]) => url === TEST_URL);
+  expect(post?.[1]?.method).toBe("POST");
+  // Sending a test does not save the form.
+  expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+});
+
+it("says why a test alert did not reach the phone", async () => {
+  const unposted = {
+    ...TEST_ALERT,
+    channel_posted_at: null,
+    channel_note: "Not posted: no notification channel is set in Settings.",
+  };
+  stubFetch(vi.fn(async (url: string) => (url === TEST_URL ? reply(201, unposted) : reply(200, read()))));
+  render(<Settings />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
+
+  expect((await screen.findByRole("status")).textContent).toBe(
+    "Test alert sent to chat. Not posted: no notification channel is set in Settings.",
+  );
+});
+
+it("shows an error when the test alert cannot be sent", async () => {
+  stubFetch(
+    vi.fn(async (url: string) =>
+      url === TEST_URL ? reply(500, { detail: "Internal Server Error" }) : reply(200, read()),
+    ),
+  );
+  render(<Settings />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
+
+  expect((await screen.findByRole("alert")).textContent).toBe("The test alert was not sent: Internal Server Error");
 });

@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: outpost architecture
-description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, sent to chat and ntfy, and shown in Activity, and how do chat answers, chat changes and Undo work?
+description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, and how do chat answers, chat changes and Undo work?
 tags: [architecture, overview]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -18,6 +18,15 @@ status: draft
 | `ollama` | — | not published | Ollama serving chat's local model (`CHAT_MODEL`, default `qwen3:8b`) from the `ollama-models` volume. The `api` calls it at `CHAT_MODEL_URL`; nothing depends on it being up. |
 
 `API_PORT` and `WEB_PORT` move the host ports in `compose.yaml` and the Makefile.
+
+Production is `infra/compose.prod.yaml` (project `outpost-prod`): the same five services
+from the `prod` image targets, each `restart: unless-stopped`, configured from `infra/.env`.
+The `monitor` runs with `network_mode: host` and `NET_RAW` and reaches `db` on a port
+published on the host's loopback; `web` (Caddy) is the only service on the LAN and proxies
+`/api`. `TRUSTED_PROXY_NETWORKS` is the compose network's fixed subnet and
+`ALLOWED_CLIENT_NETWORKS` is `HOME_NETWORK`, so the guard sees the real browser address.
+`arp-scan` carries the `cap_net_raw` file capability (backend `Dockerfile`), because the prod
+image runs as a non-root user. See `docs/running-in-docker.md`.
 
 # Request flow
 
@@ -58,9 +67,11 @@ gateway and directly connected range, and stores that range as `range_found`. Th
 
 1. writes the heartbeat to `network_monitor_state`; a gap longer than two check intervals
    since the last one is recorded as one `monitor_off` No data period (R20);
-2. does nothing more while `network_range` is unset, which is how first start waits for
+2. once a day, deletes history older than `retention_months` (R61; see
+   [data model](/data-model.md));
+3. does nothing more while `network_range` is unset, which is how first start waits for
    `POST network/range/confirm` (R1);
-3. once a check interval has passed since the last check began, scans the range and calls
+4. once a check interval has passed since the last check began, scans the range and calls
    `run_check` (see [data model](/data-model.md)).
 
 The scanner (`backend/app/network/scanner.py`) is chosen by `SCANNER`. `arp` runs
@@ -121,6 +132,27 @@ the check's scan began, so an alert's delay is scan plus send time (R58).
 
 Alert text holds clock times in the `TZ` environment value (`config.py`, default UTC; the
 compose files pass it through, tests force UTC).
+
+Quiet hours (R54), read in `TZ` and possibly spanning midnight, never stop an alert: it is
+still sent to chat, but instead of posting, `send_alert` sets `held_at` and notes "Held for
+quiet hours. In the 7:00 AM summary." Only alerts that would have been posted are held. Each
+`run_check`, before anything else, calls `send_quiet_hours_summary`: outside quiet hours it
+posts one notification listing every held alert not yet summarized and sets `summary_at` on
+them, whether or not the channel accepts it.
+
+`POST network/alerts/test` (Send test, R55) writes an alert of kind `test` with no Activity
+entry, a chat message, and a post to the channel, ignoring quiet hours; it answers 201 with the
+alert, whose `channel_note` says why it was not posted, if it was not. Tests replace the
+`get_notifier` dependency in `routes.py`. In chat a test alert has no actions.
+
+# Measures
+
+`GET network/measures` (`backend/app/network/measures.py`) returns the five R60 figures for
+the 30 days before now: the median seconds from outage start (`after.since` on the Down
+entry) to `sent_at` over sent `down` and `repeated` alerts; the median from the device's
+`first_seen_at` to `sent_at` over sent `new_device` alerts; false alarms out of alerts sent;
+No data minutes clipped to the window; and New devices waiting (Not recognized excluded).
+Test alerts count nowhere. Settings shows them in `frontend/src/pages/Measures.tsx`.
 
 # Activity
 

@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: outpost data model
-description: Which tables does outpost have, what does each row mean, and which invariants does the database enforce?
+description: Which tables does outpost have, what does each row mean, which invariants does the database enforce, and what does retention delete?
 tags: [data-model, database]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -23,11 +23,31 @@ All instants are `timestamptz`; keys are `uuid` unless noted. Network tables car
 | `network_state_periods` | `0004` | A device in one state from `started_at` to `ended_at` (null while open). Outages are the `down` rows | One open period per device (partial unique index); FK cascade |
 | `network_no_data_periods` | `0004` | A stretch with no data: `reason` `monitor_off` (heartbeat gap) or `gateway_silent` (router did not answer) | One open period per reason (partial unique index) |
 | `network_activity` | `0004`, `0005` | An Activity entry: `at`, `kind`, `device_id` or `no_data_period_id`, `detail`, `source` (`monitor`, `web`, `chat`), `before` and `after` (JSONB). Monitor kinds: `device_new`, `ip_changed`, `state_changed`, `no_data`. Kinds for Chris's changes (`0005`): `device_kept`, `device_changed`, `device_merged`, `device_not_recognized`, `device_muted`, `device_removed` | `CHECK` on kind and source; `kind` indexed; FKs cascade, so a `device_removed` entry has no `device_id` and keeps the name and hardware addresses in `before`. `0006` adds `device_rejoined` (a Not recognized device back after more than its down-after time) |
-| `network_alerts` | `0006` | An alert considered for one Activity entry: `kind` (`down`, `up`, `new_device`, `rejoin`, `repeated`), `text`, `changed_at` (scan start), `sent_at` or `reason_not_sent`, `channel_posted_at` or `channel_note`, `combined_count`, `false_alarm_at` | `activity_id` `UNIQUE`, FK cascade; `CHECK`s: exactly one of `sent_at` and `reason_not_sent`; posted and false alarm only if sent; `combined_count` (≥ 2) set exactly for `repeated` |
+| `network_alerts` | `0006`, `0008` | An alert considered for one Activity entry: `kind` (`down`, `up`, `new_device`, `rejoin`, `repeated`; `0008` adds `test`), `text`, `changed_at` (scan start), `sent_at` or `reason_not_sent`, `channel_posted_at` or `channel_note`, `combined_count`, `false_alarm_at` | `activity_id` `UNIQUE`, FK cascade; `CHECK`s: exactly one of `sent_at` and `reason_not_sent`; posted and false alarm only if sent; `combined_count` (≥ 2) set exactly for `repeated` |
 | `chat_messages` | `0006`, `0007` | A message in chat: `at`, `author` (`outpost`, `chris`), `kind` (`alert`, `summary`; `0007` adds `first_scan`, `question`, `answer`), `text`, `sources` (JSONB list of `{kind, label, link, ids}`: the records an answer came from), `changes` (JSONB list of `{activity_id, device_id, device_name, values: [{field, before, after}]}`), `matches` (`0007`, JSONB: `{query, tool, arguments, devices, picked}` for a request that matched several devices), `alert_id`, `activity_id` (the `no_data` entry a restart summary is about) | `CHECK` on author and kind; FKs set null when the alert or entry is deleted; `alert_id` `UNIQUE`. An answer's `at` is 1 ms after its question's, so the two sort in order |
 
 `0007` also adds `network_activity.undoes_id`: the change an Undo reversed (FK to
 `network_activity`, set null on delete, indexed, `CHECK undoes_id <> id`).
+
+`0008` (work order F):
+
+- `network_alerts` kind `test` (Send test, R55). A test alert has no Activity entry:
+  `activity_id` is nullable, and `CHECK ((kind = 'test') = (activity_id IS NULL))`.
+- `network_alerts.held_at`: sent to chat during quiet hours with its phone notification held
+  (R54); `summary_at`: when the end-of-quiet-hours summary took it. `CHECK`s: held only if
+  sent, summarized only if held; a partial index finds the held alerts still waiting.
+- `network_monitor_state.retention_ran_at`: when retention last ran (R61).
+- Indexes on `network_state_periods.ended_at` and `network_no_data_periods.ended_at`, which
+  retention filters by.
+
+# Retention
+
+`backend/app/network/retention.py` deletes, once a day from the monitor loop, history older
+than `retention_months`: `network_checks` by `started_at`, `network_activity` by `at`
+(cascading its alerts), state and No data periods by `ended_at` (open ones are kept until
+they end, and a kept No data period keeps its Activity entry), `network_alerts` by
+`changed_at`, and `chat_messages` by `at`. Devices, addresses, IP history and settings are
+never deleted by retention.
 
 # How Chris's changes write these rows
 

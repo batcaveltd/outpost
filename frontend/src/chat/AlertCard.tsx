@@ -6,7 +6,8 @@ type Props = { text: string; alert: ChatAlert | null; onChanged: () => void };
 
 const MARK: Record<string, string> = { new_device: " newd", rejoin: " newd", up: " okd" };
 
-/** An alert in chat (R42), with a link to the device and, for Down, the three actions (R53). */
+/** An alert in chat (R42), with a link to the device and, for Down, the three actions (R53).
+ * A test alert (R55) has no actions: it is about no device and cannot be a false alarm. */
 export function AlertCard({ text, alert, onChanged }: Props) {
   const [note, setNote] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -36,7 +37,7 @@ export function AlertCard({ text, alert, onChanged }: Props) {
     <div className={`bubble alert${MARK[alert?.kind ?? ""] ?? ""}`}>
       <b>{head}</b>
       {rest}
-      {alert && (
+      {alert && alert.kind !== "test" && (
         <div className="actions">
           {alert.kind === "new_device" ? (
             <Link className="button" to="/review">

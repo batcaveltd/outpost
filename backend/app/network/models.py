@@ -45,7 +45,8 @@ ACTIVITY_KINDS = (
     # A Not recognized device back after more than its down-after time (migration 0006).
     "device_rejoined",
 )
-ALERT_KINDS = ("down", "up", "new_device", "rejoin", "repeated")
+# `test` is Send test (R55), migration 0008; it belongs to no Activity entry.
+ALERT_KINDS = ("down", "up", "new_device", "rejoin", "repeated", "test")
 ACTIVITY_SOURCES = ("monitor", "web", "chat")
 
 
@@ -71,6 +72,8 @@ class MonitorState(Base):
     # The range worked out from the monitor's own address, offered at first start (R1).
     range_found: Mapped[str | None] = mapped_column(String(18))
     range_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When retention last deleted old history (R61), migration 0008.
+    retention_ran_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -196,7 +199,7 @@ class StatePeriod(Base):
     )
     state: Mapped[str] = mapped_column(String(8))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -221,7 +224,7 @@ class NoDataPeriod(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     reason: Mapped[str] = mapped_column(String(16))
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -288,10 +291,26 @@ class Alert(Base):
             "combined_count IS NULL OR combined_count >= 2", name="network_alerts_count"
         ),
         Index("ix_network_alerts_sent_at", "sent_at"),
+        # Migration 0008: test alerts and quiet hours.
+        CheckConstraint(
+            "(kind = 'test') = (activity_id IS NULL)", name="network_alerts_test_has_no_activity"
+        ),
+        CheckConstraint(
+            "held_at IS NULL OR sent_at IS NOT NULL", name="network_alerts_held_if_sent"
+        ),
+        CheckConstraint(
+            "summary_at IS NULL OR held_at IS NOT NULL", name="network_alerts_summary_if_held"
+        ),
+        Index(
+            "ix_network_alerts_waiting_for_summary",
+            "held_at",
+            postgresql_where=text("held_at IS NOT NULL AND summary_at IS NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    activity_id: Mapped[uuid.UUID] = mapped_column(
+    # Null only for a test alert (R55).
+    activity_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("network_activity.id", ondelete="CASCADE")
     )
     kind: Mapped[str] = mapped_column(String(16))
@@ -308,4 +327,8 @@ class Alert(Base):
     # Outages in the trailing 60 minutes, for a combined alert (R22).
     combined_count: Mapped[int | None] = mapped_column(Integer)
     false_alarm_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Sent to chat during quiet hours with its phone notification held (R54), and when the
+    # end-of-quiet-hours summary took it.
+    held_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    summary_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

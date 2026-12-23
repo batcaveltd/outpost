@@ -12,6 +12,8 @@ are up, and alerts when something goes down or a new device joins. FastAPI, Reac
 - `make migration name="..."` then `make migrate` — schema changes are always Alembic migrations.
 - `brg check` — the factory's machine-checked standards. Must pass before a proof can.
 - Dev sign-in: the dev stack seeds the password `outpost-dev` (`DEV_SEED=true`, compose only).
+- Production: `docker compose -f infra/compose.prod.yaml up -d --build --wait`, configured by
+  `infra/.env`. Start, update, stop and back up: [docs/running-in-docker.md](docs/running-in-docker.md).
 
 ## Layout
 
@@ -21,6 +23,7 @@ are up, and alerts when something goes down or a new device joins. FastAPI, Reac
 - `backend/migrations/` — Alembic. `backend/tests/` — pytest; each test rolls back.
 - `frontend/src/` — React + TypeScript. `api/` is the only code that calls `fetch`;
   `components/`, `pages/`; tests sit next to the code as `*.test.tsx`.
+- `infra/compose.prod.yaml` — the production stack; `docs/` — documentation for running it.
 - `okf/` — this project's knowledge bundle (OKF v0.2). Start at `okf/index.md`.
 - `prds/`, `plans/`, `work-orders/` — the factory's planning documents and proofs.
 

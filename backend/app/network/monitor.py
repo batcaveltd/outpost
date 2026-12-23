@@ -3,7 +3,9 @@
 At start it works out the range from its own address and records it, then loops: write the
 heartbeat, wait while the range is unconfirmed (R1), and run a check once per check
 interval (R7). A heartbeat gap longer than two check intervals is recorded as one No data
-period (R20). The compose health check reads a heartbeat file with `--healthcheck`.
+period (R20). Once a day it deletes history older than the retention setting (R61); the
+summary of alerts held for quiet hours is posted by the first check after they end (R54).
+The compose health check reads a heartbeat file with `--healthcheck`.
 """
 
 import logging
@@ -27,6 +29,7 @@ from app.network.checks import (
     run_check,
 )
 from app.network.models import NoDataPeriod
+from app.network.retention import run_retention_if_due
 from app.network.scanner import (
     ArpScanner,
     FakeScanner,
@@ -90,6 +93,7 @@ def tick(session: Session, scanner: Scanner, clock: Clock) -> TickResult:
     """One pass of the loop. Scans only when the range is confirmed and a check is due."""
     now = clock()
     note_heartbeat(session, now)
+    run_retention_if_due(session, now)
     settings = read_settings(session).values
     if settings.network_range is None:
         return "waiting"
