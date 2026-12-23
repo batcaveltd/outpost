@@ -1,0 +1,205 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Outpost: Review devices</title><style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#f6f5f2, #15171a); --surface: light-dark(#ffffff, #1e2126);
+  --text: light-dark(#1c1e21, #e8e6e1); --muted: light-dark(#666b73, #9aa0a8);
+  --border: light-dark(#dedbd3, #2f343b); --accent: light-dark(#b4410e, #f08a4b);
+  --error: light-dark(#a3231b, #ff8a80); --warn: light-dark(#8a4b00, #f0b04b);
+  --ok: light-dark(#1f6b3a, #6fcf8e);
+  --tint: light-dark(#f1efe9, #252930);
+  font-family: system-ui, sans-serif; line-height: 1.5; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+a { color: var(--accent); text-decoration: none; }
+header.top { display: flex; align-items: center; gap: 20px; padding: 12px 24px;
+  background: var(--surface); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 700; font-size: 16px; letter-spacing: .2px; }
+.module { border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font-size: 13px; color: var(--muted); }
+.module b { color: var(--text); font-weight: 600; }
+nav.main { display: flex; gap: 4px; }
+nav.main a { color: var(--muted); padding: 6px 10px; border-radius: 6px; }
+nav.main a.on { color: var(--text); background: var(--tint); font-weight: 600; }
+.count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px;
+  background: var(--accent); color: var(--surface); font-size: 11px; font-weight: 700; text-align: center; }
+.monitor { margin-left: auto; font-size: 13px; color: var(--muted); }
+.monitor b { color: var(--ok); font-weight: 600; }
+.shell { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: calc(100vh - 51px); }
+.shell.nochat { grid-template-columns: minmax(0, 1fr); }
+main { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+main.narrow { max-width: 980px; margin: 0 auto; width: 100%; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 10px; }
+h3 { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 600; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.small { font-size: 12.5px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+.card.warnc { border-left: 4px solid var(--warn); }
+.card.errc { border-left: 4px solid var(--error); }
+.row { display: flex; gap: 16px; }
+.row > * { flex: 1; min-width: 0; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.stat .n { font-size: 26px; font-weight: 700; line-height: 1.2; }
+.stat .l { color: var(--muted); font-size: 13px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 11px;
+  font-size: 12.5px; font-weight: 600; border: 1px solid currentColor; white-space: nowrap; }
+.pill.up { color: var(--ok); } .pill.down { color: var(--error); }
+.pill.away, .pill.online { color: var(--muted); } .pill.new { color: var(--accent); }
+.pill.unk { color: var(--warn); } .pill.nodata { color: var(--muted); border-style: dashed; }
+.tag { display: inline-block; padding: 0 7px; border-radius: 4px; font-size: 12px; background: var(--tint); color: var(--muted); }
+.tag.warn { color: var(--warn); }
+button, .btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); cursor: pointer; display: inline-block; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+.btn.quiet { border-color: transparent; color: var(--accent); padding-left: 4px; padding-right: 4px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .4px;
+  padding: 6px 10px; border-bottom: 1px solid var(--border); }
+td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.chip { padding: 3px 10px; border: 1px solid var(--border); border-radius: 14px; font-size: 13px; color: var(--muted); background: var(--surface); }
+.chip.on { color: var(--text); border-color: var(--text); font-weight: 600; }
+.search { margin-left: auto; border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; width: 250px; color: var(--muted); background: var(--surface); }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.field label { font-size: 12.5px; font-weight: 600; }
+.input { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; background: var(--bg); min-height: 33px; }
+.input.focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.toggle { display: inline-flex; align-items: center; gap: 8px; }
+.sw { display: inline-block; width: 34px; height: 20px; border-radius: 10px; background: var(--border); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); }
+.sw.on { background: var(--accent); } .sw.on::after { left: 16px; }
+dl.kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; margin: 0; }
+dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
+.timeline { display: flex; height: 22px; border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
+.timeline .u { background: var(--ok); opacity: .75; } .timeline .d { background: var(--error); }
+.timeline .n { background: repeating-linear-gradient(45deg, var(--tint), var(--tint) 4px, var(--border) 4px, var(--border) 8px); }
+.axis { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.reason { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.banner { background: var(--tint); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 13px; }
+.statelabel { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 14px; margin-top: 8px; }
+/* chat */
+aside.chat { border-left: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; }
+.chathead { padding: 12px 16px; border-bottom: 1px solid var(--border); font-weight: 600; display: flex; justify-content: space-between; }
+.msgs { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+.msg { max-width: 92%; }
+.msg .who { font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+.bubble { border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; background: var(--bg); }
+.msg.me { align-self: flex-end; } .msg.me .bubble { background: var(--tint); }
+.msg.me .who { text-align: right; }
+.msg.alert .bubble { border-left: 4px solid var(--error); }
+.msg.alert.newd .bubble { border-left-color: var(--accent); }
+.msg.alert.okd .bubble { border-left-color: var(--ok); }
+.src { margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--border); font-size: 12px; color: var(--muted); }
+.diff { margin: 7px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+.diff li { display: grid; grid-template-columns: 80px 1fr; gap: 8px; }
+.diff s { color: var(--muted); }
+.bubble .actions { margin-top: 8px; }
+.bubble .btn { padding: 3px 9px; font-size: 12.5px; }
+.composer { border-top: 1px solid var(--border); padding: 12px 16px; display: flex; gap: 8px; }
+.composer .input { flex: 1; color: var(--muted); }
+.chatpage { max-width: 760px; margin: 0 auto; width: 100%; display: flex; flex-direction: column; min-height: calc(100vh - 51px);
+  background: var(--surface); border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.note { font-size: 12px; color: var(--muted); padding: 10px 24px 18px; }
+@media (max-width: 700px) {
+  header.top { padding: 10px 14px; gap: 10px; }
+  nav.main a:not(.on), .module, .monitor span { display: none; }
+  .chatpage { border: 0; }
+  .msgs { padding: 12px; } .msg { max-width: 96%; }
+  .note { padding: 8px 14px 14px; }
+}
+</style><script>if(location.search.indexOf('dark')>-1)document.documentElement.style.colorScheme='dark';else if(location.search.indexOf('light')>-1)document.documentElement.style.colorScheme='light';</script></head><body><header class="top"><span class="brand">Outpost</span><span class="module">Module: <b>Network</b></span><nav class="main"><a href="#" class="">Overview</a><a href="#" class="">Devices</a><a href="#" class="on">Review<span class="count">3</span></a><a href="#" class="">Chat</a><a href="#" class="">Activity</a><a href="#" class="">Settings</a></nav><span class="monitor"><b>&#9679; Checking</b><span> every 60 seconds. Last check 12 seconds ago.</span></span></header><div class="shell ">
+<main>
+  <div class="actions"><h1>Review devices</h1><span class="muted">2 new, 1 not recognized</span></div>
+  <p class="muted">A device is new when its hardware address has not been on this network before. Nothing here is blocked or changed on the device. You decide what each one is.</p>
+
+  <div class="card">
+    <div class="actions"><h2 style="margin:0">Unnamed device</h2><span class="pill new">&#9670; New</span><span class="pill up">&#9679; On the network now</span></div>
+    <div class="row" style="margin-top:12px">
+      <dl class="kv">
+        <dt>Maker</dt><dd>Espressif <span class="muted small">(from the hardware address)</span></dd>
+        <dt>Reports itself as</dt><dd class="mono">esp-4f2a</dd>
+        <dt>IP address</dt><dd class="mono">192.168.1.83</dd>
+        <dt>Hardware address</dt><dd class="mono">A4:CF:12:4F:2A:90</dd>
+        <dt>First seen</dt><dd>Today, 6:42 PM</dd>
+      </dl>
+      <div style="border-left:1px solid var(--border);padding-left:16px">
+        <h3>Name it and keep it</h3>
+        <div class="field"><label>Name</label><div class="input focus">Garage sensor</div></div>
+        <div class="field"><span class="toggle"><span class="sw on"></span>Watch it: tell me when it goes down.</span></div>
+        <div class="actions"><span class="btn primary">Keep device</span><a class="btn quiet" href="#">Cancel</a></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="actions"><h2 style="margin:0">Unnamed device</h2><span class="pill new">&#9670; New</span><span class="pill up">&#9679; On the network now</span><span class="tag warn">Private address</span></div>
+    <div class="row" style="margin-top:12px">
+      <dl class="kv">
+        <dt>Maker</dt><dd>Unknown</dd>
+        <dt>Reports itself as</dt><dd>Unknown</dd>
+        <dt>IP address</dt><dd class="mono">192.168.1.97</dd>
+        <dt>Hardware address</dt><dd class="mono">DA:31:7B:02:C4:6E</dd>
+        <dt>First seen</dt><dd>Yesterday, 9:15 PM</dd>
+      </dl>
+      <div style="border-left:1px solid var(--border);padding-left:16px">
+        <p class="small">This is a private hardware address. Phones, tablets and laptops make these up, and can change them, so this may be a device you already know. The monitor cannot tell which one.</p>
+        <div class="actions" style="margin-top:12px"><span class="btn primary">Name it and keep it</span><span class="btn">Same as a device I already have</span><span class="btn">I do not recognize it</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card warnc">
+    <div class="actions"><h2 style="margin:0">Unnamed device</h2><span class="pill unk">? Not recognized</span><span class="pill away">&#9633; Away since 5:31 PM</span></div>
+    <div class="row" style="margin-top:12px">
+      <dl class="kv">
+        <dt>Maker</dt><dd>Unknown</dd>
+        <dt>Reports itself as</dt><dd>Unknown</dd>
+        <dt>IP address</dt><dd class="mono">192.168.1.112</dd>
+        <dt>Hardware address</dt><dd class="mono">7C:9E:BD:55:01:3A</dd>
+        <dt>First seen</dt><dd>Sat Dec 19, 2:04 PM</dd>
+        <dt>Times on the network</dt><dd>3: Dec 19, Dec 21 and today from 5:20 PM to 5:31 PM</dd>
+      </dl>
+      <div style="border-left:1px solid var(--border);padding-left:16px">
+        <p class="small">You marked this Not recognized on Dec 19. You get an alert each time it rejoins.</p>
+        <div class="actions" style="margin-top:12px"><span class="btn">Name it and keep it</span><span class="btn">Same as a device I already have</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="statelabel">The same screen after the first scan</div>
+  <div class="banner"><b>The first scan found 21 devices.</b> None of them raised an alert. Name the ones you know and choose which to watch. The rest stay here until you decide.</div>
+  <div class="card">
+    <table>
+      <tr><th style="width:28px"></th><th>Maker</th><th>Reports itself as</th><th>IP address</th><th>Name</th><th>Watch</th></tr>
+      <tr><td>&#9745;</td><td>Ubiquiti</td><td class="mono">UDM-Pro</td><td class="mono">192.168.1.1</td><td><div class="input">Router</div></td><td><span class="sw on"></span></td></tr>
+      <tr><td>&#9745;</td><td>Synology</td><td class="mono">DS920</td><td class="mono">192.168.1.10</td><td><div class="input">Basement NAS</div></td><td><span class="sw on"></span></td></tr>
+      <tr><td>&#9744;</td><td>Unknown</td><td>Unknown</td><td class="mono">192.168.1.57</td><td><div class="input muted">Type a name</div></td><td><span class="sw"></span></td></tr>
+    </table>
+    <div class="actions" style="margin-top:12px"><span class="btn primary">Keep 2 named devices</span><span class="small muted">Showing 3 of 21.</span></div>
+  </div>
+  <p class="small muted">Mock. All devices, addresses and times are invented sample data.</p>
+</main>
+
+<aside class="chat">
+  <div class="chathead"><span>Chat</span><a href="#" class="small">Open full page</a></div>
+  <div class="msgs">
+    <div class="msg alert newd"><div class="who">Outpost, 6:42 PM</div>
+      <div class="bubble"><b>A new device joined.</b> Maker: Espressif. It reports itself as esp-4f2a, at 192.168.1.83.
+        <div class="actions"><a class="btn" href="#">Review it</a></div></div></div>
+    <div class="msg alert"><div class="who">Outpost, 6:52 PM</div>
+      <div class="bubble"><b>Office printer is down.</b> It stopped answering at 6:49 PM.
+        <div class="actions"><a class="btn" href="#">Open device</a><a class="btn" href="#">Mute 1 hour</a><a class="btn quiet" href="#">False alarm</a></div></div></div>
+    <div class="msg me"><div class="who">Chris, 7:01 PM</div>
+      <div class="bubble">what else is down?</div></div>
+    <div class="msg"><div class="who">Outpost, 7:01 PM</div>
+      <div class="bubble">Nothing else. 11 of your 12 watched devices are up. 3 devices you do not watch are away: Living room TV, Guest tablet and Kindle.
+        <div class="src">From: the 7:01 PM check of 24 devices. <a href="#">See the check</a></div></div></div>
+  </div>
+  <div class="composer"><div class="input">Ask about your network, or say what to change</div><span class="btn primary">Send</span></div>
+</aside>
+</div></body></html>

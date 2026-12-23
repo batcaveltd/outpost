@@ -1,0 +1,196 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Outpost: Office printer</title><style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#f6f5f2, #15171a); --surface: light-dark(#ffffff, #1e2126);
+  --text: light-dark(#1c1e21, #e8e6e1); --muted: light-dark(#666b73, #9aa0a8);
+  --border: light-dark(#dedbd3, #2f343b); --accent: light-dark(#b4410e, #f08a4b);
+  --error: light-dark(#a3231b, #ff8a80); --warn: light-dark(#8a4b00, #f0b04b);
+  --ok: light-dark(#1f6b3a, #6fcf8e);
+  --tint: light-dark(#f1efe9, #252930);
+  font-family: system-ui, sans-serif; line-height: 1.5; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+a { color: var(--accent); text-decoration: none; }
+header.top { display: flex; align-items: center; gap: 20px; padding: 12px 24px;
+  background: var(--surface); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 700; font-size: 16px; letter-spacing: .2px; }
+.module { border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font-size: 13px; color: var(--muted); }
+.module b { color: var(--text); font-weight: 600; }
+nav.main { display: flex; gap: 4px; }
+nav.main a { color: var(--muted); padding: 6px 10px; border-radius: 6px; }
+nav.main a.on { color: var(--text); background: var(--tint); font-weight: 600; }
+.count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px;
+  background: var(--accent); color: var(--surface); font-size: 11px; font-weight: 700; text-align: center; }
+.monitor { margin-left: auto; font-size: 13px; color: var(--muted); }
+.monitor b { color: var(--ok); font-weight: 600; }
+.shell { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: calc(100vh - 51px); }
+.shell.nochat { grid-template-columns: minmax(0, 1fr); }
+main { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+main.narrow { max-width: 980px; margin: 0 auto; width: 100%; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 10px; }
+h3 { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 600; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.small { font-size: 12.5px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+.card.warnc { border-left: 4px solid var(--warn); }
+.card.errc { border-left: 4px solid var(--error); }
+.row { display: flex; gap: 16px; }
+.row > * { flex: 1; min-width: 0; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.stat .n { font-size: 26px; font-weight: 700; line-height: 1.2; }
+.stat .l { color: var(--muted); font-size: 13px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 11px;
+  font-size: 12.5px; font-weight: 600; border: 1px solid currentColor; white-space: nowrap; }
+.pill.up { color: var(--ok); } .pill.down { color: var(--error); }
+.pill.away, .pill.online { color: var(--muted); } .pill.new { color: var(--accent); }
+.pill.unk { color: var(--warn); } .pill.nodata { color: var(--muted); border-style: dashed; }
+.tag { display: inline-block; padding: 0 7px; border-radius: 4px; font-size: 12px; background: var(--tint); color: var(--muted); }
+.tag.warn { color: var(--warn); }
+button, .btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); cursor: pointer; display: inline-block; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+.btn.quiet { border-color: transparent; color: var(--accent); padding-left: 4px; padding-right: 4px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .4px;
+  padding: 6px 10px; border-bottom: 1px solid var(--border); }
+td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.chip { padding: 3px 10px; border: 1px solid var(--border); border-radius: 14px; font-size: 13px; color: var(--muted); background: var(--surface); }
+.chip.on { color: var(--text); border-color: var(--text); font-weight: 600; }
+.search { margin-left: auto; border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; width: 250px; color: var(--muted); background: var(--surface); }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.field label { font-size: 12.5px; font-weight: 600; }
+.input { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; background: var(--bg); min-height: 33px; }
+.input.focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.toggle { display: inline-flex; align-items: center; gap: 8px; }
+.sw { display: inline-block; width: 34px; height: 20px; border-radius: 10px; background: var(--border); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); }
+.sw.on { background: var(--accent); } .sw.on::after { left: 16px; }
+dl.kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; margin: 0; }
+dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
+.timeline { display: flex; height: 22px; border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
+.timeline .u { background: var(--ok); opacity: .75; } .timeline .d { background: var(--error); }
+.timeline .n { background: repeating-linear-gradient(45deg, var(--tint), var(--tint) 4px, var(--border) 4px, var(--border) 8px); }
+.axis { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.reason { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.banner { background: var(--tint); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 13px; }
+.statelabel { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 14px; margin-top: 8px; }
+/* chat */
+aside.chat { border-left: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; }
+.chathead { padding: 12px 16px; border-bottom: 1px solid var(--border); font-weight: 600; display: flex; justify-content: space-between; }
+.msgs { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+.msg { max-width: 92%; }
+.msg .who { font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+.bubble { border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; background: var(--bg); }
+.msg.me { align-self: flex-end; } .msg.me .bubble { background: var(--tint); }
+.msg.me .who { text-align: right; }
+.msg.alert .bubble { border-left: 4px solid var(--error); }
+.msg.alert.newd .bubble { border-left-color: var(--accent); }
+.msg.alert.okd .bubble { border-left-color: var(--ok); }
+.src { margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--border); font-size: 12px; color: var(--muted); }
+.diff { margin: 7px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+.diff li { display: grid; grid-template-columns: 80px 1fr; gap: 8px; }
+.diff s { color: var(--muted); }
+.bubble .actions { margin-top: 8px; }
+.bubble .btn { padding: 3px 9px; font-size: 12.5px; }
+.composer { border-top: 1px solid var(--border); padding: 12px 16px; display: flex; gap: 8px; }
+.composer .input { flex: 1; color: var(--muted); }
+.chatpage { max-width: 760px; margin: 0 auto; width: 100%; display: flex; flex-direction: column; min-height: calc(100vh - 51px);
+  background: var(--surface); border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.note { font-size: 12px; color: var(--muted); padding: 10px 24px 18px; }
+@media (max-width: 700px) {
+  header.top { padding: 10px 14px; gap: 10px; }
+  nav.main a:not(.on), .module, .monitor span { display: none; }
+  .chatpage { border: 0; }
+  .msgs { padding: 12px; } .msg { max-width: 96%; }
+  .note { padding: 8px 14px 14px; }
+}
+</style><script>if(location.search.indexOf('dark')>-1)document.documentElement.style.colorScheme='dark';else if(location.search.indexOf('light')>-1)document.documentElement.style.colorScheme='light';</script></head><body><header class="top"><span class="brand">Outpost</span><span class="module">Module: <b>Network</b></span><nav class="main"><a href="#" class="">Overview</a><a href="#" class="on">Devices</a><a href="#" class="">Review<span class="count">3</span></a><a href="#" class="">Chat</a><a href="#" class="">Activity</a><a href="#" class="">Settings</a></nav><span class="monitor"><b>&#9679; Checking</b><span> every 60 seconds. Last check 12 seconds ago.</span></span></header><div class="shell ">
+<main>
+  <p class="small"><a href="#">Devices</a> <span class="muted">/ Office printer</span></p>
+  <div class="actions"><h1>Office printer</h1><span class="pill down">&#9660; Down</span><span class="muted">Down for 14 minutes, since 6:49 PM today.</span>
+    <span style="margin-left:auto" class="actions"><a class="btn" href="#">Mute alerts for 1 hour</a><a class="btn" href="#">Remove device</a></span></div>
+  <div class="card">
+    <h2>Uptime</h2>
+    <div class="row">
+      <div><h3>Last 24 hours</h3><div class="stat"><div class="n">99.0%</div></div><p class="reason">Down 14 minutes in 1 outage, still going.</p></div>
+      <div><h3>Last 7 days</h3><div class="stat"><div class="n">98.0%</div></div><p class="reason">Down 206 minutes in 2 outages. 22 minutes left out because the monitor was off.</p></div>
+      <div><h3>Last 30 days</h3><div class="stat"><div class="n">99.4%</div></div><p class="reason">Down 253 minutes in 3 outages. 26 minutes left out because the monitor had no data.</p></div>
+    </div>
+    <div style="margin-top:16px">
+      <h3>Last 7 days</h3>
+      <div class="timeline">
+        <div class="u" style="width:58.6%"></div><div class="d" style="width:1.9%"></div><div class="u" style="width:24.9%"></div>
+        <div class="n" style="width:0.6%"></div><div class="u" style="width:13.6%"></div><div class="d" style="width:0.4%"></div>
+      </div>
+      <div class="axis"><span>Wed Dec 16</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span><span>Mon</span><span>Tue Dec 22</span><span>Now</span></div>
+      <div class="legend"><span><i style="background:var(--ok);opacity:.75"></i>Up</span><span><i style="background:var(--error)"></i>Down</span><span><i style="background:repeating-linear-gradient(45deg,var(--tint),var(--tint) 3px,var(--border) 3px,var(--border) 6px)"></i>No data (monitor off)</span></div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="card">
+      <h2>Outages</h2>
+      <table>
+        <tr><th>Went down</th><th>Came back</th><th class="num">Length</th></tr>
+        <tr><td>Today, 6:49 PM</td><td><span class="pill down">&#9660; Still down</span></td><td class="num">14 min so far</td></tr>
+        <tr><td>Sun Dec 20, 2:10 AM</td><td>Sun Dec 20, 5:22 AM</td><td class="num">3 h 12 min</td></tr>
+        <tr><td>Thu Dec 3, 4:31 PM</td><td>Thu Dec 3, 5:18 PM</td><td class="num">47 min</td></tr>
+      </table>
+      <p class="small muted" style="margin-top:8px">An outage starts at the first missed check. <a href="#">All activity for this device</a></p>
+    </div>
+    <div class="card">
+      <h2>What the monitor sees</h2>
+      <dl class="kv">
+        <dt>IP address</dt><dd class="mono">192.168.1.42</dd>
+        <dt>Hardware address</dt><dd class="mono">30:05:5C:8A:1F:22</dd>
+        <dt>Maker</dt><dd>Brother <span class="muted small">(from the hardware address)</span></dd>
+        <dt>Reports itself as</dt><dd class="mono">BRN30055C8A1F22</dd>
+        <dt>First seen</dt><dd>Mon Nov 2, 8:14 AM <span class="muted small">(first scan)</span></dd>
+        <dt>Last seen</dt><dd>Today, 6:48 PM</dd>
+        <dt>IP history</dt><dd>192.168.1.42 since Nov 2. No changes.</dd>
+      </dl>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Your settings for this device</h2>
+    <div class="row">
+      <div>
+        <div class="field"><label>Name</label><div class="input">Office printer</div><span class="small muted">Your name is kept even if the device starts reporting a different one.</span></div>
+        <div class="field"><label>Notes</label><div class="input">Upstairs office, on the shelf. Sleeps after 2 hours idle.</div></div>
+      </div>
+      <div>
+        <div class="field"><label>Alerts</label><span class="toggle"><span class="sw on"></span>Watch this device: tell me when it goes down and when it comes back.</span></div>
+        <div class="field"><label>Down after</label><div class="input" style="max-width:220px">3 minutes (the default)</div><span class="small muted">How long it must miss checks before it counts as down.</span></div>
+        <div class="field"><label>Mute</label><span class="small muted">Not muted. Muted devices still record history.</span></div>
+      </div>
+    </div>
+    <div class="actions"><span class="btn primary">Save changes</span></div>
+  </div>
+  <p class="small muted">Mock. All devices, addresses and times are invented sample data.</p>
+</main>
+
+<aside class="chat">
+  <div class="chathead"><span>Chat</span><a href="#" class="small">Open full page</a></div>
+  <div class="msgs">
+    <div class="msg alert newd"><div class="who">Outpost, 6:42 PM</div>
+      <div class="bubble"><b>A new device joined.</b> Maker: Espressif. It reports itself as esp-4f2a, at 192.168.1.83.
+        <div class="actions"><a class="btn" href="#">Review it</a></div></div></div>
+    <div class="msg alert"><div class="who">Outpost, 6:52 PM</div>
+      <div class="bubble"><b>Office printer is down.</b> It stopped answering at 6:49 PM.
+        <div class="actions"><a class="btn" href="#">Open device</a><a class="btn" href="#">Mute 1 hour</a><a class="btn quiet" href="#">False alarm</a></div></div></div>
+    <div class="msg me"><div class="who">Chris, 7:01 PM</div>
+      <div class="bubble">what else is down?</div></div>
+    <div class="msg"><div class="who">Outpost, 7:01 PM</div>
+      <div class="bubble">Nothing else. 11 of your 12 watched devices are up. 3 devices you do not watch are away: Living room TV, Guest tablet and Kindle.
+        <div class="src">From: the 7:01 PM check of 24 devices. <a href="#">See the check</a></div></div></div>
+  </div>
+  <div class="composer"><div class="input">Ask about your network, or say what to change</div><span class="btn primary">Send</span></div>
+</aside>
+</div></body></html>

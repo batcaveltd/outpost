@@ -1,0 +1,162 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Outpost: Settings</title><style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#f6f5f2, #15171a); --surface: light-dark(#ffffff, #1e2126);
+  --text: light-dark(#1c1e21, #e8e6e1); --muted: light-dark(#666b73, #9aa0a8);
+  --border: light-dark(#dedbd3, #2f343b); --accent: light-dark(#b4410e, #f08a4b);
+  --error: light-dark(#a3231b, #ff8a80); --warn: light-dark(#8a4b00, #f0b04b);
+  --ok: light-dark(#1f6b3a, #6fcf8e);
+  --tint: light-dark(#f1efe9, #252930);
+  font-family: system-ui, sans-serif; line-height: 1.5; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+a { color: var(--accent); text-decoration: none; }
+header.top { display: flex; align-items: center; gap: 20px; padding: 12px 24px;
+  background: var(--surface); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 700; font-size: 16px; letter-spacing: .2px; }
+.module { border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font-size: 13px; color: var(--muted); }
+.module b { color: var(--text); font-weight: 600; }
+nav.main { display: flex; gap: 4px; }
+nav.main a { color: var(--muted); padding: 6px 10px; border-radius: 6px; }
+nav.main a.on { color: var(--text); background: var(--tint); font-weight: 600; }
+.count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px;
+  background: var(--accent); color: var(--surface); font-size: 11px; font-weight: 700; text-align: center; }
+.monitor { margin-left: auto; font-size: 13px; color: var(--muted); }
+.monitor b { color: var(--ok); font-weight: 600; }
+.shell { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: calc(100vh - 51px); }
+.shell.nochat { grid-template-columns: minmax(0, 1fr); }
+main { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+main.narrow { max-width: 980px; margin: 0 auto; width: 100%; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 10px; }
+h3 { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 600; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.small { font-size: 12.5px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+.card.warnc { border-left: 4px solid var(--warn); }
+.card.errc { border-left: 4px solid var(--error); }
+.row { display: flex; gap: 16px; }
+.row > * { flex: 1; min-width: 0; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.stat .n { font-size: 26px; font-weight: 700; line-height: 1.2; }
+.stat .l { color: var(--muted); font-size: 13px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 11px;
+  font-size: 12.5px; font-weight: 600; border: 1px solid currentColor; white-space: nowrap; }
+.pill.up { color: var(--ok); } .pill.down { color: var(--error); }
+.pill.away, .pill.online { color: var(--muted); } .pill.new { color: var(--accent); }
+.pill.unk { color: var(--warn); } .pill.nodata { color: var(--muted); border-style: dashed; }
+.tag { display: inline-block; padding: 0 7px; border-radius: 4px; font-size: 12px; background: var(--tint); color: var(--muted); }
+.tag.warn { color: var(--warn); }
+button, .btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); cursor: pointer; display: inline-block; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+.btn.quiet { border-color: transparent; color: var(--accent); padding-left: 4px; padding-right: 4px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .4px;
+  padding: 6px 10px; border-bottom: 1px solid var(--border); }
+td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.chip { padding: 3px 10px; border: 1px solid var(--border); border-radius: 14px; font-size: 13px; color: var(--muted); background: var(--surface); }
+.chip.on { color: var(--text); border-color: var(--text); font-weight: 600; }
+.search { margin-left: auto; border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; width: 250px; color: var(--muted); background: var(--surface); }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.field label { font-size: 12.5px; font-weight: 600; }
+.input { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; background: var(--bg); min-height: 33px; }
+.input.focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.toggle { display: inline-flex; align-items: center; gap: 8px; }
+.sw { display: inline-block; width: 34px; height: 20px; border-radius: 10px; background: var(--border); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); }
+.sw.on { background: var(--accent); } .sw.on::after { left: 16px; }
+dl.kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; margin: 0; }
+dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
+.timeline { display: flex; height: 22px; border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
+.timeline .u { background: var(--ok); opacity: .75; } .timeline .d { background: var(--error); }
+.timeline .n { background: repeating-linear-gradient(45deg, var(--tint), var(--tint) 4px, var(--border) 4px, var(--border) 8px); }
+.axis { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.reason { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.banner { background: var(--tint); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 13px; }
+.statelabel { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 14px; margin-top: 8px; }
+/* chat */
+aside.chat { border-left: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; }
+.chathead { padding: 12px 16px; border-bottom: 1px solid var(--border); font-weight: 600; display: flex; justify-content: space-between; }
+.msgs { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+.msg { max-width: 92%; }
+.msg .who { font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+.bubble { border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; background: var(--bg); }
+.msg.me { align-self: flex-end; } .msg.me .bubble { background: var(--tint); }
+.msg.me .who { text-align: right; }
+.msg.alert .bubble { border-left: 4px solid var(--error); }
+.msg.alert.newd .bubble { border-left-color: var(--accent); }
+.msg.alert.okd .bubble { border-left-color: var(--ok); }
+.src { margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--border); font-size: 12px; color: var(--muted); }
+.diff { margin: 7px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+.diff li { display: grid; grid-template-columns: 80px 1fr; gap: 8px; }
+.diff s { color: var(--muted); }
+.bubble .actions { margin-top: 8px; }
+.bubble .btn { padding: 3px 9px; font-size: 12.5px; }
+.composer { border-top: 1px solid var(--border); padding: 12px 16px; display: flex; gap: 8px; }
+.composer .input { flex: 1; color: var(--muted); }
+.chatpage { max-width: 760px; margin: 0 auto; width: 100%; display: flex; flex-direction: column; min-height: calc(100vh - 51px);
+  background: var(--surface); border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.note { font-size: 12px; color: var(--muted); padding: 10px 24px 18px; }
+@media (max-width: 700px) {
+  header.top { padding: 10px 14px; gap: 10px; }
+  nav.main a:not(.on), .module, .monitor span { display: none; }
+  .chatpage { border: 0; }
+  .msgs { padding: 12px; } .msg { max-width: 96%; }
+  .note { padding: 8px 14px 14px; }
+}
+</style><script>if(location.search.indexOf('dark')>-1)document.documentElement.style.colorScheme='dark';else if(location.search.indexOf('light')>-1)document.documentElement.style.colorScheme='light';</script></head><body><header class="top"><span class="brand">Outpost</span><span class="module">Module: <b>Network</b></span><nav class="main"><a href="#" class="">Overview</a><a href="#" class="">Devices</a><a href="#" class="">Review<span class="count">3</span></a><a href="#" class="">Chat</a><a href="#" class="">Activity</a><a href="#" class="on">Settings</a></nav><span class="monitor"><b>&#9679; Checking</b><span> every 60 seconds. Last check 12 seconds ago.</span></span></header><div class="shell nochat ">
+<main class="narrow">
+  <div class="actions"><h1>Settings</h1><span class="muted">Network module</span></div>
+  <div class="row">
+    <div class="card">
+      <h2>Network</h2>
+      <div class="field"><label>Network range</label><div class="input mono">192.168.1.0/24</div><span class="small muted">Found from the monitor's own address. You confirmed it on Nov 2.</span></div><div class="field"><label>Check every</label><div class="input" style="max-width:200px">60 seconds</div><span class="small muted">Each check looks at every known device and looks for new ones.</span></div>
+    </div>
+    <div class="card">
+      <h2>Up and down</h2>
+      <div class="field"><label>Down after</label><div class="input" style="max-width:200px">3 minutes</div><span class="small muted">The default. 1 device has its own value: Thermostat, 10 minutes.</span></div><div class="field"><label>Repeated outages</label><div class="input" style="max-width:320px">After 3 in an hour, send one combined alert</div><span class="small muted">Stops a device that keeps dropping from filling your phone.</span></div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="card">
+      <h2>New devices</h2>
+      <div class="field"><label>Watching</label><span class="toggle"><span class="sw"></span>Watch new devices before I name them</span><span class="small muted">Off: a new device is only watched after you keep it.</span></div><div class="field"><label>Not recognized</label><span class="toggle"><span class="sw on"></span>Alert me each time a device I did not recognize rejoins</span><span class="small muted"></span></div>
+    </div>
+    <div class="card">
+      <h2>Alerts</h2>
+      <div class="field"><label>Send alerts to</label><span class="toggle"><span class="sw on"></span>Chat (always on)</span><span class="toggle"><span class="sw on"></span>A notification on my phone</span><span class="small muted"></span></div><div class="field"><label>Quiet hours</label><div class="input" style="max-width:260px">11:00 PM to 7:00 AM</div><span class="small muted">Alerts still land in chat. Your phone gets one summary at 7:00 AM.</span></div><div class="field"><label>Send a test alert</label><span class="btn" style="align-self:flex-start">Send test</span><span class="small muted"></span></div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="card">
+      <h2>Chat</h2>
+      <div class="field"><label>Chat</label><span class="toggle"><span class="sw on"></span>Chat is on</span><span class="small muted"></span></div>
+      <p class="small muted">To answer you, chat sends your question and the device and activity records it needs to a language model. With chat off, every screen and action here still works.</p>
+    </div>
+    <div class="card">
+      <h2>Records</h2>
+      <div class="field"><label>Keep history for</label><div class="input" style="max-width:200px">12 months</div><span class="small muted">Older checks and activity are deleted.</span></div><div class="field"><label>Sign-in</label><span class="small">Signed in as Chris. This site answers only on the home network.</span><span class="small muted"></span></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>How it is doing, last 30 days</h2>
+    <div class="row">
+      <div><h3>Change to alert</h3><div class="stat"><div class="n">41 s</div></div><p class="reason">Middle value across 17 alerts, counted from when the change counted as down, up or new.</p></div>
+      <div><h3>False alarms</h3><div class="stat"><div class="n">1 of 17</div></div><p class="reason">Alerts you marked as false alarms.</p></div>
+      <div><h3>Monitor had no data</h3><div class="stat"><div class="n">26 min</div></div><p class="reason">Off for 22 minutes on Dec 21. Lost the network for 4 minutes on Dec 12.</p></div>
+      <div><h3>Waiting for review</h3><div class="stat"><div class="n">3</div></div><p class="reason">Oldest has waited 3 days.</p></div>
+    </div>
+    <p class="small muted" style="margin-top:10px">No targets are set yet. They are set after 30 days of real use.</p>
+  </div>
+  <div class="actions"><span class="btn primary">Save settings</span></div>
+  <p class="small muted">Mock. All devices, addresses and times are invented sample data.</p>
+</main>
+</div></body></html>
