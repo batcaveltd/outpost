@@ -33,6 +33,24 @@ def test_an_answer_names_the_devices_and_the_check_it_came_from(db, use_model, s
     assert [d["name"] for d in result["devices"]] == ["Office printer"]
 
 
+def test_a_device_list_carries_the_real_totals_whatever_was_asked(db, use_model, signed_in):
+    add_device(db, "Office printer", PRINTER, "192.168.1.42", state="down")
+    add_device(db, "NAS", "00:11:32:aa:bb:cc", "192.168.1.10")
+    add_device(db, None, "58:ef:68:00:00:01", "192.168.1.212", state="away", review_state="new")
+    model = use_model(
+        ScriptedModel(call("list_devices", which="down"), say("Office printer is down."))
+    )
+
+    ask(signed_in, "what is down?")
+
+    [result] = model.tool_results()
+    assert result["devices_known"] == 3
+    assert result["devices_down"] == 1
+    assert result["devices_away"] == 1
+    assert result["devices_new"] == 1
+    assert result["devices_not_recognized"] == 0
+
+
 def test_an_outage_answer_links_the_outages_it_counted(db, use_model, signed_in):
     printer = add_device(db, "Office printer", PRINTER, "192.168.1.42")
     now = datetime.now(UTC)
