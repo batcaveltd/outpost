@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: outpost architecture
-description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, how do chat answers, chat changes and Undo work, how is Discord connected from Settings, and how are alerts queued, rendered and posted to the Discord channel with mentions, quiet hours and the address switch?
+description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, how do chat answers, chat changes and Undo work, how is Discord connected from Settings, how are alerts queued, rendered and posted to the Discord channel with mentions, quiet hours and the address switch, how is one Down message kept per outage and edited when the device returns, and how are alerts held while Discord is unreachable and caught up after?
 tags: [architecture, overview]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -192,17 +192,42 @@ In quiet hours every row is `silent` (Discord's suppress-notifications flag, `1 
 unmentioned; the alert rows get `summary_id` when the first check after quiet hours queues
 the summary. ntfy still holds and summarizes as before.
 
-The `discord` service (`bot.py`) calls `deliver_next` every 2 seconds, one row per
-transaction, oldest `id` first. Each message is rendered when posted, from the records as
+The `discord` service (`bot.py`) makes one pass every 2 seconds (`run_pass`): while an
+unreachable period is open it only probes; otherwise `deliver_next` posts pending rows, then
+`edit_next` makes pending edits — one row per transaction, oldest `id` first. Each message is rendered when posted, from the records as
 they are then, with `discord_show_addresses` read at that moment: off leaves out the address
 fields and scrubs any IPv4 or hardware address from the text (`render.hide_addresses`). A
 message is one embed with an Open in Outpost link button to `web_url` + `/devices/<id>` (or
 `/activity`); Down uses `<t:unix:R>` so "16 minutes ago" keeps counting. Outcomes: posted
 (`discord_message_id`, `posted_at`, the connection's `last_delivered_at`); 401, 403 or 404 →
 `failed` with the reason in `note`; 429 → the service sleeps `retry_after` and retries the
-row; no answer or 5xx → the row stays `pending` for the next pass (held periods are work
-order C). A row found after Disconnect or with the switch off is `skipped` with the reason.
-With `DISCORD_CLIENT=fake` the dev service logs each message (`docker compose logs discord`).
+row (for posts and edits; no period opens); no answer or 5xx → an unreachable period opens
+(below). A row found after Disconnect or with the switch off is `skipped` with the reason.
+With `DISCORD_CLIENT=fake` the dev service logs each message and edit
+(`docker compose logs discord`).
+
+**One message per outage** (work order C, R19 to R22). `alert_up` calls
+`outbox.queue_outage_end` whether or not the Up alert was sent: the outage's Down row (the
+latest `pending` or `posted` row of its `down` alert) gets `edit_pending`, and the Up alert's
+row, if one was queued, gets `reply_to_id` and is posted with a `message_reference`. A muted
+device's Up is not sent, so only the edit happens. A Down is always posted as a Down; the edit
+re-renders it with `edit=True`, which renders an ended outage as "back up" with no mention
+and no flags. An edit answered 404 (deleted in Discord) or refused only sets `note` (R51).
+While the outage goes on nothing is posted again for it (R21).
+
+**Unreachable** (`backend/app/discord/unreachable.py`, R47 to R50, R57). The first
+`DiscordUnreachable` (connection error, timeout, 5xx) opens a `network_discord_unreachable_periods`
+row and marks every pending row `held`; rows queued while it is open are queued as `held`.
+Chat and ntfy never wait on Discord. Each pass then probes with `GET /users/@me/guilds`; any
+answer (even 401) runs `recover`: the period ends, a `discord_unreachable` Activity entry is
+written, held alert, restart-summary and No data rows become `caught_up` with `summary_id`
+set to one new `catch_up` row (mentioned when any listed alert's kind is on in "Mention me
+for"; silent and unmentioned in quiet hours), and each held `down` alert whose outage is
+still open gets a new unmentioned `alert` row after it (R49). A pending catch-up is never
+held, so it posts before the next one. Disconnecting while a period is open ends it and skips
+the held rows. `unreachable_since` feeds `GET network/monitor`
+(`discord_unreachable_since`, the notice under the header) and `GET network/discord`
+(`unreachable_since`, the Discord card); both are null when not connected.
 
 # Measures
 
@@ -218,7 +243,10 @@ Test alerts count nowhere. Settings shows them in `frontend/src/pages/Measures.t
 `backend/app/network/activity.py`: `GET network/activity?kind=&device=&limit=&offset=`
 (kinds `all`, `state`, `new`, `changes` — source web or chat — and `monitor`; newest first,
 404 for an unknown device) returns each entry with its alert, the restart summary time, or
-`no_alert` saying why none was considered. `POST network/alerts/{id}/false-alarm` marks a sent
+`no_alert` saying why none was considered. Each alert carries `discord`
+(`app/discord/outcomes.py`, R53): the status of its first outbox row (`pending`, `posted`,
+`held`, `caught_up`, `not_posted`), `posted_at` (for `caught_up`, the catch-up's), `silent`,
+`mentioned`, `reply`, `edited_at`, `note`; null when nothing was queued. `POST network/alerts/{id}/false-alarm` marks a sent
 alert (409 if it was not sent; marking twice keeps the first time). The UI is
 `frontend/src/pages/Activity.tsx` with `components/ActivityWhat.tsx` and `AlertCell.tsx`.
 Activity reads `?kind=` and `?device=` from the address, which chat's source links use.

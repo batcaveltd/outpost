@@ -17,7 +17,38 @@ export type AlertInfo = {
   channelNote: string | null;
   combinedCount: number | null;
   falseAlarmAt: string | null;
+  /** What happened to it in Discord (PRD-0002 R53); null when nothing was queued for it. */
+  discord: DiscordOutcome | null;
 };
+
+export const DISCORD_STATUSES = ["pending", "posted", "held", "caught_up", "not_posted"] as const;
+
+export type DiscordOutcome = {
+  status: (typeof DISCORD_STATUSES)[number];
+  /** When it was posted; when caught up, when the catch-up that listed it was posted. */
+  postedAt: string | null;
+  silent: boolean;
+  mentioned: boolean;
+  /** Posted as a reply to the outage's Down message. */
+  reply: boolean;
+  /** When the Down message was edited because the device came back. */
+  editedAt: string | null;
+  note: string | null;
+};
+
+function parseDiscordOutcome(value: unknown): DiscordOutcome | null {
+  if (value === null || value === undefined) return null;
+  const o = rec(value, "discord");
+  return {
+    status: oneOf(o, "status", DISCORD_STATUSES),
+    postedAt: strOrNull(o, "posted_at"),
+    silent: bool(o, "silent"),
+    mentioned: bool(o, "mentioned"),
+    reply: bool(o, "reply"),
+    editedAt: strOrNull(o, "edited_at"),
+    note: strOrNull(o, "note"),
+  };
+}
 
 export type ActivityEntry = {
   id: string;
@@ -51,6 +82,7 @@ function parseAlert(o: Json): AlertInfo {
     channelNote: strOrNull(o, "channel_note"),
     combinedCount: numOrNull(o, "combined_count"),
     falseAlarmAt: strOrNull(o, "false_alarm_at"),
+    discord: parseDiscordOutcome(o.discord),
   };
 }
 

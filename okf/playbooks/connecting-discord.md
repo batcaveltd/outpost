@@ -1,7 +1,7 @@
 ---
 type: Playbook
 title: Connecting Discord
-description: How do I create the Discord bot Outpost connects as, invite it to my server limited to one channel, connect it from the Discord card in Settings, and check by hand against a real server that connecting, linking, replacing, disconnecting and alerts in the channel (mentions, quiet hours, hidden addresses, Send test) work?
+description: How do I create the Discord bot Outpost connects as, invite it to my server limited to one channel, connect it from the Discord card in Settings, and check by hand against a real server that connecting, linking, replacing, disconnecting, alerts in the channel (mentions, quiet hours, hidden addresses, Send test), the edited Down message with its Up reply, and holding and catching up alerts while Discord is unreachable work?
 tags: [playbook, discord, settings]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-27T18:00:00Z' }
 status: draft
@@ -91,5 +91,24 @@ Connect again first. `docker compose logs -f discord` shows what the service pos
    them.
 6. Turn off **Discord** under Send alerts to and repeat step 2: nothing is posted to the
    channel; chat and ntfy still get the alert.
+
+## One message per outage and Discord unreachable (work order C)
+
+1. Unplug a watched device until it is Down, then plug it back in: the Down message is edited
+   to "… is back up. It was down for …", without its mention, and the Up alert arrives as a
+   reply to it. Activity's Alert column says "Posted to Discord …" for both, and "Its message
+   was edited at …" on the Down.
+2. Repeat, but press **Mute 1 hour** on the device in Outpost while it is Down: the message is
+   still edited when it returns, and no reply is posted.
+3. Delete one of Outpost's messages in Discord, then make that device return: nothing changes
+   in Outpost, and `docker compose logs discord` shows no error.
+4. Block Discord from the home machine (for example, unplug the uplink while the LAN stays up,
+   or add `127.0.0.1 discord.com` to the `discord` container's `/etc/hosts`). Make a device go
+   Down: the alert reaches chat and ntfy on time, Activity says "Held for Discord", and within
+   a few seconds the notice under the header and the Discord card say "Discord has not been
+   reachable since …".
+5. Restore access: one catch-up message lists the held alerts with their times and mentions
+   you (no notification during quiet hours), followed by an outage message for any device
+   still down. The notice goes away and Activity has a Discord could not be reached entry.
 
 Later work orders extend this check with buttons, chat and the daily summary.

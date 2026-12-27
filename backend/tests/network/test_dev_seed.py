@@ -54,6 +54,19 @@ def test_the_dev_seed_connects_the_fake_discord_once(db):
     assert state.account is not None and state.account.name == "chris"
 
 
+def test_the_dev_seed_shows_the_printers_alert_as_posted_to_discord(db):
+    from app.network.activity import list_activity
+
+    seed(db, datetime(2026, 12, 23, tzinfo=UTC))
+
+    [outcome] = [
+        e.alert.discord
+        for e in list_activity(db).entries
+        if e.alert is not None and e.alert.discord is not None
+    ]
+    assert (outcome.status, outcome.mentioned) == ("posted", True)
+
+
 def test_the_dev_seed_leaves_discord_alone_with_the_real_client(db):
     from app.discord.connection import read_state
 
