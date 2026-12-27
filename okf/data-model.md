@@ -40,6 +40,13 @@ All instants are `timestamptz`; keys are `uuid` unless noted. Network tables car
 - Indexes on `network_state_periods.ended_at` and `network_no_data_periods.ended_at`, which
   retention filters by.
 
+`0009` (WiFi networks, filled only when `UNIFI_URL` is set):
+
+- `network_addresses.ssid`: the WiFi network the address was on when it last answered. Null
+  when it answered without being a WiFi client. A silent address keeps its last one.
+- `network_monitor_state.wifi_read_at`: when the controller was last read; null means never,
+  and the web interface then has no WiFi column.
+
 # Retention
 
 `backend/app/network/retention.py` deletes, once a day from the monitor loop, history older

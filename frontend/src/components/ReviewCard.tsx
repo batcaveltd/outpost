@@ -95,6 +95,12 @@ export function ReviewCard({ device, keptDevices, onDone }: Props) {
           <dd>{unknown(address?.reportedName ?? null)}</dd>
           <dt>IP address</dt>
           <dd className="mono">{address?.ipAddress ?? ""}</dd>
+          {address?.ssid && (
+            <>
+              <dt>WiFi network</dt>
+              <dd>{address.ssid}</dd>
+            </>
+          )}
           <dt>Hardware address</dt>
           <dd className="mono">{device.addresses.map((a) => a.hardwareAddress).join(", ")}</dd>
           <dt>First seen</dt>

@@ -93,12 +93,14 @@ const DEVICES = {
       hardware_address: "00:80:77:42:42:42",
       maker: "Brother",
       reported_name: null,
+      ssid: null,
       is_private: false,
       last_seen_at: "2026-12-23T18:48:00Z",
       answered_last_check: true,
       uptime_7d: 99,
     },
   ],
+  wifi_read_at: null,
   counts: { all: 1, watched: 1, down: 1, away: 0, new: 0, not_recognized: 0 },
 };
 
