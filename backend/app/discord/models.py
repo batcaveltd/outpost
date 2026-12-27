@@ -1,5 +1,6 @@
-"""The Discord module's records. Migration `0009` creates `network_discord_connection` and
-`0010` creates `network_discord_messages`; the invariants below are mirrored there."""
+"""The Discord module's records. Migration `0009` creates `network_discord_connection`, `0010`
+`network_discord_messages` and `0011` `network_discord_unreachable_periods`; the invariants
+below are mirrored there."""
 
 import uuid
 from datetime import datetime
@@ -25,9 +26,10 @@ from app.db import Base
 
 # What a Discord message is about. `alert` and `test` carry an alert; `restart_summary` the
 # chat message it repeats; `no_data` the period; `quiet_summary` lists the alerts posted
-# without a notification during quiet hours (R16).
-MESSAGE_KINDS = ("alert", "test", "restart_summary", "no_data", "quiet_summary")
-# `held` and `caught_up` belong to work order C (Discord unreachable); B uses the rest.
+# without a notification during quiet hours (R16); `catch_up` lists the messages held while
+# Discord could not be reached (R48).
+MESSAGE_KINDS = ("alert", "test", "restart_summary", "no_data", "quiet_summary", "catch_up")
+# `held`: queued while Discord could not be reached; `caught_up`: listed in the catch-up.
 MESSAGE_STATUSES = ("pending", "posted", "held", "caught_up", "failed", "skipped")
 
 
@@ -133,6 +135,11 @@ class DiscordMessage(Base):
             "id",
             postgresql_where=text("status = 'pending'"),
         ),
+        Index(
+            "ix_network_discord_messages_edit_pending",
+            "id",
+            postgresql_where=text("edit_pending"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -150,14 +157,26 @@ class DiscordMessage(Base):
     reply_to_id: Mapped[int | None] = mapped_column(
         ForeignKey("network_discord_messages.id", ondelete="SET NULL"), index=True
     )
-    # For an alert posted without a notification in quiet hours: the summary that listed it.
+    # The summary that listed this message: the quiet-hours summary for an alert posted
+    # without a notification (R16), or the catch-up for a held one (R48).
     summary_id: Mapped[int | None] = mapped_column(
         ForeignKey("network_discord_messages.id", ondelete="SET NULL"), index=True
+    )
+    # The period it was held in while Discord could not be reached; for `catch_up`, the
+    # period it reports.
+    unreachable_period_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "network_discord_unreachable_periods.id",
+            ondelete="SET NULL",
+            name="network_discord_messages_unreachable_period_id_fkey",
+        ),
+        index=True,
     )
     status: Mapped[str] = mapped_column(String(16))
     # Posted without a notification (Discord's suppress-notifications flag).
     silent: Mapped[bool] = mapped_column(default=False, server_default=false())
     mentioned: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # The posted message must be edited in Discord: its outage ended (R19).
     edit_pending: Mapped[bool] = mapped_column(default=False, server_default=false())
     discord_message_id: Mapped[str | None] = mapped_column(String(32))
     queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -165,4 +184,29 @@ class DiscordMessage(Base):
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Why it was not posted, in words Activity and Settings can show.
     note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DiscordUnreachablePeriod(Base):
+    """A stretch when Outpost could not reach Discord (R47 to R50): a connection error, a
+    timeout or a 5xx. Opened by the first failed call, closed when a probe gets an answer.
+    At most one is open."""
+
+    __tablename__ = "network_discord_unreachable_periods"
+    __table_args__ = (
+        CheckConstraint(
+            "ended_at IS NULL OR ended_at >= started_at",
+            name="network_discord_unreachable_periods_order",
+        ),
+        Index(
+            "network_discord_unreachable_periods_one_open",
+            text("(ended_at IS NULL)"),
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

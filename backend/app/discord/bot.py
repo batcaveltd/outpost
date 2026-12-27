@@ -1,9 +1,16 @@
 """The `discord` service: `python -m app.discord.bot`.
 
-Every 2 seconds it posts the pending rows of the outbox (`app.discord.outbox`), oldest
-first, each in its own transaction. When Discord asks it to wait (429) it waits that long
-and tries the same row again; when Discord does not answer it leaves the row pending and
-tries again on the next pass. Nothing is posted while Discord is not connected.
+Every 2 seconds it makes one pass (`run_pass`):
+
+1. While an unreachable period is open (`app.discord.unreachable`), it probes Discord and
+   stops there until Discord answers; the answer queues the catch-up.
+2. It posts the pending rows of the outbox (`app.discord.outbox`), oldest first.
+3. It makes the pending edits of posted messages (R19), oldest first.
+
+Each row is handled in its own transaction. When Discord asks it to wait (429) it waits that
+long and tries the same row again (it does not drop it). When Discord does not answer it
+opens an unreachable period, which holds what waits. Nothing is posted while Discord is not
+connected.
 
 The compose health check reads a heartbeat file with `--healthcheck`.
 """
@@ -19,13 +26,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db import engine
+from app.discord import unreachable
 from app.discord.client import (
     DiscordClient,
     DiscordRateLimited,
     DiscordUnreachable,
     default_client,
 )
-from app.discord.outbox import deliver_next
+from app.discord.outbox import deliver_next, edit_next
 
 log = logging.getLogger("app.discord.bot")
 
@@ -49,23 +57,51 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def deliver_pending(sessions: Sessions, client: DiscordClient, clock: Clock, sleep: Sleep) -> int:
-    """One pass: post pending rows until none is left or Discord stops answering. Returns
-    how many rows were handled."""
+type Step = Callable[[Session, DiscordClient, datetime], bool]
+
+
+def _drain(
+    step: Step, sessions: Sessions, client: DiscordClient, clock: Clock, sleep: Sleep
+) -> int:
+    """Run `step` until it has nothing left or Discord stops answering. Returns how many
+    rows it handled."""
     handled = 0
     while True:
         try:
             with sessions() as session, session.begin():
-                if not deliver_next(session, client, clock()):
+                if not step(session, client, clock()):
                     return handled
             handled += 1
         except DiscordRateLimited as error:
-            # The row's transaction rolled back, so it is still pending.
+            # The row's transaction rolled back, so it is still waiting.
             log.info("Discord asked to wait %.1f seconds", error.retry_after)
             sleep(error.retry_after)
         except DiscordUnreachable as error:
-            log.warning("Discord could not be reached; trying again shortly: %s", error)
+            log.warning("Discord could not be reached: %s", error)
+            with sessions() as session, session.begin():
+                unreachable.start(session, clock())
             return handled
+
+
+def deliver_pending(sessions: Sessions, client: DiscordClient, clock: Clock, sleep: Sleep) -> int:
+    """Post pending rows until none is left or Discord stops answering."""
+    return _drain(deliver_next, sessions, client, clock, sleep)
+
+
+def edit_pending(sessions: Sessions, client: DiscordClient, clock: Clock, sleep: Sleep) -> int:
+    """Make pending edits until none is left or Discord stops answering."""
+    return _drain(edit_next, sessions, client, clock, sleep)
+
+
+def run_pass(sessions: Sessions, client: DiscordClient, clock: Clock, sleep: Sleep) -> None:
+    with sessions() as session, session.begin():
+        if not unreachable.check(session, client, clock()):
+            return
+    deliver_pending(sessions, client, clock, sleep)
+    with sessions() as session:
+        if unreachable.unreachable_since(session) is not None:
+            return
+    edit_pending(sessions, client, clock, sleep)
 
 
 def run(heartbeat: Path = HEARTBEAT) -> None:
@@ -79,7 +115,7 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
     while True:
         heartbeat.touch()
         try:
-            deliver_pending(sessions, client, utc_now, time.sleep)
+            run_pass(sessions, client, utc_now, time.sleep)
         except SQLAlchemyError as error:
             # The api applies migrations on start; until it has, the table may not exist.
             log.warning("outbox not read: %s", type(error).__name__)

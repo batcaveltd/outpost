@@ -15,6 +15,8 @@ export type DiscordState = {
   webUrl: string | null;
   connectedAt: string | null;
   lastDeliveredAt: string | null;
+  /** Since when Discord has not been reachable (R50); null while it is. */
+  unreachableSince: string | null;
 };
 
 const BASE = "/api/v1/network/discord";
@@ -39,6 +41,7 @@ export function parseDiscordState(body: unknown): DiscordState {
     webUrl: strOrNull(o, "web_url"),
     connectedAt: strOrNull(o, "connected_at"),
     lastDeliveredAt: strOrNull(o, "last_delivered_at"),
+    unreachableSince: o.unreachable_since === undefined ? null : strOrNull(o, "unreachable_since"),
   };
 }
 

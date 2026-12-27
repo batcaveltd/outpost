@@ -83,6 +83,11 @@ class DiscordClient(Protocol):
         `DiscordRateLimited` on 429 and `DiscordUnreachable` when Discord does not answer."""
         ...
 
+    def edit_message(self, token: str, channel_id: str, message_id: str, payload: Payload) -> None:
+        """Replace a posted message's body. Raises `DiscordNotFound` when the message was
+        deleted, and what `post_message` raises."""
+        ...
+
 
 class HttpDiscordClient:
     def __init__(self, client: httpx.Client | None = None) -> None:
@@ -155,6 +160,9 @@ class HttpDiscordClient:
             raise DiscordUnreachable("Discord answered in an unexpected shape")
         return str(body["id"])
 
+    def edit_message(self, token: str, channel_id: str, message_id: str, payload: Payload) -> None:
+        self._request("PATCH", token, f"/channels/{channel_id}/messages/{message_id}", body=payload)
+
 
 def _retry_after(response: httpx.Response) -> float:
     """Seconds Discord asks to wait: the body's `retry_after`, else the header, else one."""
@@ -196,6 +204,8 @@ class FakeDiscordClient:
     def __init__(self) -> None:
         # What `post_message` was asked to post, oldest first.
         self.posted: list[Payload] = []
+        # What `edit_message` was asked to change: (message id, new body), oldest first.
+        self.edited: list[tuple[str, Payload]] = []
 
     def _check(self, token: str) -> None:
         if token != self.SECRET:
@@ -232,6 +242,15 @@ class FakeDiscordClient:
         log.info("fake Discord: posted to #%s: %s", self.CHANNEL.name, title)
         # Unique across restarts, as Discord's snowflakes are.
         return str(time.time_ns())
+
+    def edit_message(self, token: str, channel_id: str, message_id: str, payload: Payload) -> None:
+        """Log the edit instead of making it."""
+        self._check(token)
+        if channel_id != self.CHANNEL.id:
+            raise DiscordNotFound("Discord answered 404")
+        self.edited.append((message_id, payload))
+        del self.edited[:-100]
+        log.info("fake Discord: edited message %s in #%s", message_id, self.CHANNEL.name)
 
 
 def default_client() -> DiscordClient:

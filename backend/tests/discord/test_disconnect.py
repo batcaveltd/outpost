@@ -27,6 +27,7 @@ def test_disconnecting_deletes_the_secret_and_the_connection(discord, discord_ap
         "web_url": None,
         "connected_at": None,
         "last_delivered_at": None,
+        "unreachable_since": None,
     }
 
 

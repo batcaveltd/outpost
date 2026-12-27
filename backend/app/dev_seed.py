@@ -24,7 +24,7 @@ from app.chat.models import ChatMessage
 from app.config import get_settings
 from app.db import engine
 from app.discord.client import FakeDiscordClient
-from app.discord.models import DiscordConnection
+from app.discord.models import DiscordConnection, DiscordMessage
 from app.network.alerts import clock
 from app.network.checks import monitor_state
 from app.network.models import (
@@ -43,6 +43,8 @@ DEV_PASSWORD = "outpost-dev"
 DEV_RANGE = "192.168.1.0/24"
 # The dev UI's address, for Open in Outpost links from the fake Discord connection.
 DEV_WEB_URL = "http://localhost:5176"
+# The Discord id of the seeded posted message; the fake client's own ids are nanosecond times.
+SEEDED_MESSAGE_ID = "900000000000000001"
 
 
 @dataclass(frozen=True)
@@ -168,6 +170,8 @@ def seed(session: Session, now: datetime, discord: bool = True) -> bool:
     if discord and session.scalar(select(DiscordConnection)) is None:
         _seed_discord(session, now)
         wrote = True
+    if discord and not session.scalar(select(exists().where(DiscordMessage.kind == "alert"))):
+        wrote = _seed_posted_alert(session) or wrote
     session.flush()
     return wrote
 
@@ -177,20 +181,47 @@ def _seed_discord(session: Session, now: datetime) -> None:
     steps a week ago."""
     fake = FakeDiscordClient
     since = now - timedelta(days=7)
+    connection = DiscordConnection(
+        bot_token=fake.SECRET,
+        token_saved_at=since,
+        server_id=fake.SERVER.id,
+        server_name=fake.SERVER.name,
+        channel_id=fake.CHANNEL.id,
+        channel_name=fake.CHANNEL.name,
+        web_url=DEV_WEB_URL,
+        account_id=fake.ACCOUNT.id,
+        account_name=fake.ACCOUNT.name,
+        connected_at=since,
+    )
+    session.add(connection)
+
+
+def _seed_posted_alert(session: Session) -> bool:
+    """The printer's Down alert as posted to the channel, so Activity shows a Discord line."""
+    session.flush()
+    connection = session.scalar(select(DiscordConnection))
+    down = session.scalar(
+        select(Alert)
+        .where(Alert.kind == "down", Alert.sent_at.is_not(None))
+        .order_by(Alert.sent_at.desc())
+        .limit(1)
+    )
+    if connection is None or down is None or down.sent_at is None:
+        return False
+    posted_at = down.sent_at + timedelta(seconds=2)
     session.add(
-        DiscordConnection(
-            bot_token=fake.SECRET,
-            token_saved_at=since,
-            server_id=fake.SERVER.id,
-            server_name=fake.SERVER.name,
-            channel_id=fake.CHANNEL.id,
-            channel_name=fake.CHANNEL.name,
-            web_url=DEV_WEB_URL,
-            account_id=fake.ACCOUNT.id,
-            account_name=fake.ACCOUNT.name,
-            connected_at=since,
+        DiscordMessage(
+            kind="alert",
+            alert_id=down.id,
+            status="posted",
+            mentioned=True,
+            discord_message_id=SEEDED_MESSAGE_ID,
+            queued_at=down.sent_at,
+            posted_at=posted_at,
         )
     )
+    connection.last_delivered_at = connection.last_delivered_at or posted_at
+    return True
 
 
 def _device(session: Session, hardware_address: str) -> Device | None:

@@ -10,10 +10,11 @@ from datetime import datetime
 import httpx
 import pytest
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
+from app.discord.bot import run_pass
 from app.discord.client import API, HttpDiscordClient
-from app.discord.models import DiscordConnection, DiscordMessage
+from app.discord.models import DiscordConnection, DiscordMessage, DiscordUnreachablePeriod
 from app.discord.outbox import deliver_next
 
 # The monitor tests' fixtures and scripted checks, for the tests of what a check queues.
@@ -49,6 +50,11 @@ class DiscordApi:
         self.posted: list[tuple[str, dict[str, object]]] = []
         # Answers to give the next create-message calls instead of posting, such as 429.
         self.post_answers: list[httpx.Response] = []
+        # Messages Outpost edited: (channel id, message id, new body), oldest first.
+        self.edited: list[tuple[str, str, dict[str, object]]] = []
+        self.edit_answers: list[httpx.Response] = []
+        # Ids of Outpost's messages someone deleted in Discord.
+        self.deleted: set[str] = set()
 
     def post(self, channel_id: str, content: str, author: dict[str, object]) -> None:
         """A message in the channel, newest first as Discord lists them."""
@@ -71,6 +77,13 @@ class DiscordApi:
                     return httpx.Response(404, json={"message": "Unknown Channel", "code": 10003})
                 self.posted.append((channel_id, json.loads(request.content)))
                 return httpx.Response(200, json={"id": f"9{len(self.posted):017d}"})
+            case ["channels", channel_id, "messages", message_id] if request.method == "PATCH":
+                if self.edit_answers:
+                    return self.edit_answers.pop(0)
+                if message_id in self.deleted:
+                    return httpx.Response(404, json={"message": "Unknown Message", "code": 10008})
+                self.edited.append((channel_id, message_id, json.loads(request.content)))
+                return httpx.Response(200, json={"id": message_id})
             case ["users", "@me", "guilds"]:
                 return httpx.Response(200, json=self.guilds)
             case ["guilds", guild_id, "channels"] if guild_id in self.channels:
@@ -148,6 +161,28 @@ def deliver(db: Session, api: DiscordApi, at: datetime) -> list[dict[str, object
     while deliver_next(db, client, at):
         pass
     return [body for _, body in api.posted[before:]]
+
+
+def service(
+    db: Session, api: DiscordApi, at: datetime, waits: list[float] | None = None
+) -> list[dict[str, object]]:
+    """One pass of the `discord` service at `at`, each step in a savepoint of the test's
+    transaction; returns what was posted. Waits asked for by a 429 are recorded, not slept."""
+    db.flush()
+    before = len(api.posted)
+    sessions = sessionmaker(bind=db.connection(), join_transaction_mode="create_savepoint")
+    recorded: list[float] = [] if waits is None else waits
+    run_pass(sessions, api.client, lambda: at, recorded.append)
+    db.expire_all()
+    return [body for _, body in api.posted[before:]]
+
+
+def open_periods(db: Session) -> list[DiscordUnreachablePeriod]:
+    return list(
+        db.scalars(
+            select(DiscordUnreachablePeriod).where(DiscordUnreachablePeriod.ended_at.is_(None))
+        )
+    )
 
 
 def outbox(db: Session) -> list[DiscordMessage]:

@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app.discord.client import DiscordClient, DiscordNotFound, Named
 from app.discord.models import DiscordConnection
+from app.discord.unreachable import unreachable_since
 
 SECRET_MAX = 200
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
@@ -45,6 +46,8 @@ class DiscordState(BaseModel):
     web_url: str | None
     connected_at: datetime | None
     last_delivered_at: datetime | None
+    # Since when Discord has not been reachable (R50); null while it is.
+    unreachable_since: datetime | None
 
 
 class SecretSaved(BaseModel):
@@ -128,7 +131,7 @@ def _named(id_: str | None, name: str | None) -> DiscordNamed | None:
     return DiscordNamed(id=id_, name=name) if id_ is not None and name is not None else None
 
 
-def _state(row: DiscordConnection | None) -> DiscordState:
+def _state(session: Session, row: DiscordConnection | None) -> DiscordState:
     if row is None:
         return DiscordState(
             status="not_connected",
@@ -140,6 +143,7 @@ def _state(row: DiscordConnection | None) -> DiscordState:
             web_url=None,
             connected_at=None,
             last_delivered_at=None,
+            unreachable_since=None,
         )
     return DiscordState(
         status="connected" if row.account_id is not None else "not_connected",
@@ -151,6 +155,7 @@ def _state(row: DiscordConnection | None) -> DiscordState:
         web_url=row.web_url,
         connected_at=row.connected_at,
         last_delivered_at=row.last_delivered_at,
+        unreachable_since=unreachable_since(session),
     )
 
 
@@ -180,7 +185,7 @@ def _forget_account(row: DiscordConnection) -> None:
 
 
 def read_state(session: Session) -> DiscordState:
-    return _state(_connection(session))
+    return _state(session, _connection(session))
 
 
 def save_secret(session: Session, client: DiscordClient, secret: str, now: datetime) -> SecretSaved:
@@ -200,7 +205,7 @@ def save_secret(session: Session, client: DiscordClient, secret: str, now: datet
         else:
             row.server_name = current.name
     session.flush()
-    return SecretSaved(state=_state(row), servers=_out(servers))
+    return SecretSaved(state=_state(session, row), servers=_out(servers))
 
 
 def _with_secret(session: Session) -> DiscordConnection:
@@ -236,7 +241,7 @@ def set_connection(session: Session, client: DiscordClient, body: ConnectionBody
     row.web_url = body.web_url
     row.link_code = new_code()
     session.flush()
-    return _state(row)
+    return _state(session, row)
 
 
 def link_account(session: Session, client: DiscordClient, now: datetime) -> DiscordState:
@@ -254,7 +259,7 @@ def link_account(session: Session, client: DiscordClient, now: datetime) -> Disc
     if row.connected_at is None:
         row.connected_at = now
     session.flush()
-    return _state(row)
+    return _state(session, row)
 
 
 def disconnect(session: Session) -> None:

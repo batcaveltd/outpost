@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { clock } from "../format";
 import { DiscordCard } from "./DiscordCard";
 
 const URL = "/api/v1/network/discord";
@@ -19,6 +20,7 @@ const NOT_CONNECTED = {
   web_url: null,
   connected_at: null,
   last_delivered_at: null,
+  unreachable_since: null,
 };
 const SECRET_SAVED = { ...NOT_CONNECTED, secret_saved_at: "2026-12-14T10:00:00Z" };
 const CHOSEN = {
@@ -194,6 +196,23 @@ it("shows the connection with Change, Replace and Disconnect once connected", as
     expect(screen.getByRole("button", { name })).toBeTruthy();
   }
   expect(screen.queryByLabelText("Connection secret")).toBeNull();
+});
+
+it("says Discord is not reachable and since when while a period is open", async () => {
+  const since = new Date();
+  since.setHours(13, 5, 0, 0);
+  stubFetch({ [`GET ${URL}`]: () => reply(200, { ...CONNECTED, unreachable_since: since.toISOString() }) });
+  render(<DiscordCard />);
+  const notice = await screen.findByRole("status");
+  expect(notice.textContent).toContain(`Discord has not been reachable since ${clock(since.toISOString())}.`);
+  expect(notice.textContent).toContain("Alerts are being held for Discord.");
+});
+
+it("shows no unreachable notice while Discord can be reached", async () => {
+  stubFetch({ [`GET ${URL}`]: () => reply(200, CONNECTED) });
+  render(<DiscordCard />);
+  expect(await screen.findByText("Connected")).toBeTruthy();
+  expect(screen.queryByRole("status")).toBeNull();
 });
 
 it("says nothing was delivered yet before the first message", async () => {

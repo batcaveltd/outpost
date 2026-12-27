@@ -11,6 +11,7 @@ import {
   saveDiscordSecret,
 } from "../api";
 import { shortDate, when } from "../format";
+import { DiscordUnreachable } from "./DiscordUnreachable";
 
 type View = { kind: "loading" } | { kind: "failed"; message: string } | { kind: "ready"; state: DiscordState };
 type Mode = "view" | "channel" | "replace";
@@ -166,6 +167,7 @@ export function DiscordCard() {
           <span className="badge connected">Connected</span>
           {state.connectedAt && <span className="small muted">since {shortDate(state.connectedAt)}</span>}
         </div>
+        {state.unreachableSince !== null && <DiscordUnreachable since={state.unreachableSince} />}
         <dl className="facts">
           <dt>Server</dt>
           <dd>{server.name}</dd>

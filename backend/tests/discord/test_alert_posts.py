@@ -194,9 +194,8 @@ def test_the_service_waits_out_a_429_and_then_posts(db, discord_on, discord_api)
     assert row.status == "posted"
 
 
-def test_the_service_leaves_messages_pending_while_discord_does_not_answer(
-    db, discord_on, discord_api
-):
+def test_the_service_holds_messages_while_discord_does_not_answer(db, discord_on, discord_api):
+    # Work order C (R47): the message is held for the catch-up, not dropped.
     watched_printer(db, discord_on)
     printer_goes_down(db, discord_on)
     discord_api.reachable = False
@@ -206,4 +205,4 @@ def test_the_service_leaves_messages_pending_while_discord_does_not_answer(
 
     assert handled == 0
     [row] = outbox(db)
-    assert row.status == "pending"
+    assert row.status == "held"

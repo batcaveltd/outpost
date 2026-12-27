@@ -4,13 +4,15 @@ false alarm (R56–R59)."""
 
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from app.network.checks import run_check
 from app.network.models import Alert
 from app.network.monitor import note_heartbeat
+from tests.discord.conftest import DiscordApi, connect_in_db, service
 
-from .conftest import alerts, at, check, device_for, host, scan
+from .conftest import alerts, at, check, configure, device_for, host, scan
 
 URL = "/api/v1/network/activity"
 PRINTER = "00:80:77:42:42:42"
@@ -178,3 +180,87 @@ def test_an_unknown_alert_is_not_found(signed_in):
 
 def test_a_false_alarm_needs_a_session(client):
     assert client.post(false_alarm_url(uuid4())).status_code == 401
+
+
+# --- What happened to each alert in Discord (PRD-0002 R53) --------------------------------
+
+
+def printer_down_with_discord(db, channel) -> DiscordApi:
+    """Discord connected; the watched printer goes Down at 240 s and its alert is queued."""
+    api = DiscordApi()
+    connect_in_db(db, api, at(0))
+    check(db, channel, 0, PRINTER_HERE, TV_HERE)
+    printer = device_for(db, PRINTER)
+    printer.name, printer.watched, printer.state = "Office printer", True, "up"
+    for second in (60, 120, 180, 240):
+        check(db, channel, second, TV_HERE)
+    return api
+
+
+def discord_of_down(client) -> dict:
+    [entry] = [e for e in entries(client, kind="state") if (e["alert"] or {}).get("kind") == "down"]
+    return entry["alert"]["discord"]
+
+
+def test_an_alert_posted_to_discord_says_when_and_whether_it_mentioned(
+    confirmed, channel, signed_in
+):
+    api = printer_down_with_discord(confirmed, channel)
+    service(confirmed, api, at(242))
+    confirmed.commit()
+
+    outcome = discord_of_down(signed_in)
+
+    assert (outcome["status"], outcome["posted_at"]) == ("posted", "2026-12-01T12:04:02Z")
+    assert (outcome["mentioned"], outcome["silent"], outcome["note"]) == (True, False, None)
+
+
+def test_an_alert_posted_in_quiet_hours_says_it_had_no_notification(confirmed, channel, signed_in):
+    configure(confirmed, quiet_hours={"start": "11:00:00", "end": "13:00:00"})
+    api = printer_down_with_discord(confirmed, channel)
+    service(confirmed, api, at(241))
+    confirmed.commit()
+
+    outcome = discord_of_down(signed_in)
+
+    assert (outcome["status"], outcome["silent"], outcome["mentioned"]) == ("posted", True, False)
+
+
+def test_an_alert_held_for_discord_says_so(confirmed, channel, signed_in):
+    api = printer_down_with_discord(confirmed, channel)
+    api.reachable = False
+    service(confirmed, api, at(241))
+    confirmed.commit()
+
+    outcome = discord_of_down(signed_in)
+
+    assert (outcome["status"], outcome["posted_at"]) == ("held", None)
+
+
+def test_an_alert_listed_in_a_catch_up_says_when_that_was_posted(confirmed, channel, signed_in):
+    api = printer_down_with_discord(confirmed, channel)
+    api.reachable = False
+    service(confirmed, api, at(241))
+    api.reachable = True
+    service(confirmed, api, at(600))
+    confirmed.commit()
+
+    outcome = discord_of_down(signed_in)
+
+    assert (outcome["status"], outcome["posted_at"]) == ("caught_up", "2026-12-01T12:10:00Z")
+
+
+def test_an_alert_discord_refused_says_why_it_was_not_posted(confirmed, channel, signed_in):
+    api = printer_down_with_discord(confirmed, channel)
+    api.post_answers.append(httpx.Response(403, json={"message": "Missing Access"}))
+    service(confirmed, api, at(241))
+    confirmed.commit()
+
+    outcome = discord_of_down(signed_in)
+
+    assert outcome["status"] == "not_posted"
+    assert outcome["note"] == "Not posted: Discord answered 403."
+
+
+def test_an_alert_without_discord_has_no_discord_outcome(history, signed_in):
+    assert all(e["alert"]["discord"] is None for e in entries(signed_in) if e["alert"])

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type ActivityEntry, type AlertInfo, markFalseAlarm, messageOf } from "../api";
+import { type ActivityEntry, type AlertInfo, type DiscordOutcome, markFalseAlarm, messageOf } from "../api";
 import { clock, duration, plural } from "../format";
 
 const AFTER: Record<string, string> = {
@@ -18,6 +18,36 @@ function sentLine(alert: AlertInfo, sentAt: string): string {
   const after = AFTER[alert.kind] ?? "the change";
   const lag = alert.delaySeconds === null ? "" : `, ${delay(alert.delaySeconds)} after ${after}`;
   return `Sent ${clock(sentAt)}${lag}.`;
+}
+
+/** What happened to the alert in Discord (PRD-0002 R53). */
+export function discordLine(d: DiscordOutcome): string {
+  switch (d.status) {
+    case "pending":
+      return "Waiting to be posted to Discord.";
+    case "held":
+      return "Held for Discord, which cannot be reached. It will be in the catch-up message.";
+    case "caught_up":
+      return d.postedAt === null
+        ? "Held for Discord. It is listed in the catch-up message."
+        : `Held for Discord. Listed in the catch-up message posted ${clock(d.postedAt)}.`;
+    case "not_posted":
+      return `Not posted to Discord: ${(d.note ?? "no reason recorded.").replace(/^Not posted: /, "")}`;
+    case "posted": {
+      const at = d.postedAt === null ? "" : ` ${clock(d.postedAt)}`;
+      const parts = [
+        d.silent
+          ? `Posted to Discord${at} without a notification: quiet hours.`
+          : d.reply
+            ? `Posted to Discord${at} as a reply to the Down message.`
+            : `Posted to Discord${at}.`,
+      ];
+      if (d.mentioned) parts.push("Mentioned you.");
+      if (d.editedAt !== null) parts.push(`Its message was edited at ${clock(d.editedAt)} when it came back.`);
+      else if (d.note !== null) parts.push(d.note);
+      return parts.join(" ");
+    }
+  }
 }
 
 type Props = { entry: ActivityEntry; onMarked: (alert: AlertInfo) => void };
@@ -51,6 +81,7 @@ export function AlertCell({ entry, onMarked }: Props) {
   return (
     <>
       {sentLine(alert, alert.sentAt)}{" "}
+      {alert.discord !== null && <>{discordLine(alert.discord)} </>}
       {alert.falseAlarmAt !== null ? (
         <b>Marked a false alarm.</b>
       ) : (
