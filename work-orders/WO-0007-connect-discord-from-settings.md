@@ -2,7 +2,7 @@
 type: Work Order
 id: WO-0007
 title: Connect Discord from Settings
-status: planned
+status: built
 branch: wo/0007-connect-discord-from-settings
 kind: feature
 prd: PRD-0002
