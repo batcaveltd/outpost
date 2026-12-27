@@ -2,7 +2,7 @@
 type: Work Order
 id: WO-0009
 title: Keep one message per outage and hold alerts while Discord is unreachable
-status: in_review
+status: proven
 branch: wo/0009-keep-one-message-per-outage-and-hold-alerts-whil
 kind: feature
 prd: PRD-0002
