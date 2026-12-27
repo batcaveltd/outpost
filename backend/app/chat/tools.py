@@ -114,6 +114,7 @@ def _device_json(device: Device, addresses: list[Address]) -> dict[str, Any]:
         "hardware_address": primary.hardware_address if primary else None,
         "maker": primary.maker if primary else None,
         "reports_itself_as": primary.reported_name if primary else None,
+        "wifi_network": primary.ssid if primary else None,
         "last_answered": _when(device.last_seen_at),
     }
 

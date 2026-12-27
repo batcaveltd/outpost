@@ -26,6 +26,12 @@ export function MonitorSees({ addresses }: { addresses: AddressDetail[] }) {
           <dl className="facts">
             <dt>IP address</dt>
             <dd className="mono">{address.ipAddress}</dd>
+            {address.ssid !== null && (
+              <>
+                <dt>WiFi network</dt>
+                <dd>{address.ssid}</dd>
+              </>
+            )}
             <dt>Hardware address</dt>
             <dd className="mono">{address.hardwareAddress}</dd>
             <dt>Maker</dt>

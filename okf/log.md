@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-12-26
+* Added WiFi networks from the UniFi controller to [architecture](architecture.md) and migration `0009` to [data model](data-model.md).
+
 ## 2026-12-24
 * Added the second scan of missed devices to [architecture](architecture.md) and the learning [A full sweep misses healthy devices](learnings/a-full-sweep-misses-healthy-devices.md).
 

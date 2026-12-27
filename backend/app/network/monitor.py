@@ -39,6 +39,7 @@ from app.network.scanner import (
     read_host_network,
 )
 from app.network.settings import read_settings
+from app.network.wifi import WifiSource, build_wifi_source, record_wifi
 
 log = logging.getLogger("app.network.monitor")
 
@@ -102,7 +103,9 @@ def recently_seen(session: Session, now: datetime) -> dict[str, IPv4Address]:
     return {row.hardware_address: IPv4Address(row.ip_address) for row in rows}
 
 
-def tick(session: Session, scanner: Scanner, clock: Clock) -> TickResult:
+def tick(
+    session: Session, scanner: Scanner, clock: Clock, wifi: WifiSource | None = None
+) -> TickResult:
     """One pass of the loop. Scans only when the range is confirmed and a check is due."""
     now = clock()
     note_heartbeat(session, now)
@@ -115,7 +118,11 @@ def tick(session: Session, scanner: Scanner, clock: Clock) -> TickResult:
     if state.last_check_started_at is not None and now - state.last_check_started_at < interval:
         return "idle"
     scan = scanner.scan(IPv4Network(settings.network_range), recently_seen(session, now))
-    run_check(session, scan, clock(), started_at=now)
+    networks = wifi.read() if wifi is not None and scan.gateway_answered else None
+    finished = clock()
+    run_check(session, scan, finished, started_at=now)
+    if networks is not None:
+        record_wifi(session, scan, networks, finished)
     return "checked"
 
 
@@ -139,8 +146,11 @@ def find_host_network() -> HostNetwork | None:
 
 def run(heartbeat: Path = HEARTBEAT) -> None:
     logging.basicConfig(level=logging.INFO, format="monitor: %(message)s")
+    # httpx logs every request, which is one line per check, with the ntfy topic in the URL.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     host = find_host_network()
     scanner = build_scanner(host)
+    wifi = build_wifi_source(get_settings())
     # The api applies migrations on start; until it has, the tables may not exist yet.
     while True:
         heartbeat.touch()
@@ -157,7 +167,7 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
         heartbeat.touch()
         try:
             with Session(engine()) as session, session.begin():
-                result = tick(session, scanner, utc_now)
+                result = tick(session, scanner, utc_now, wifi)
             if result == "waiting" and last != "waiting":
                 log.info("waiting for the network range to be confirmed")
             if result == "checked" and last != "checked":
