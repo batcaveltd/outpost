@@ -17,6 +17,8 @@ export type AddressBrief = {
   maker: string | null;
   reportedName: string | null;
   ipAddress: string;
+  /** The WiFi network it was on when it last answered; null when not known to be on WiFi. */
+  ssid: string | null;
 };
 
 export type DeviceRow = {
@@ -30,13 +32,19 @@ export type DeviceRow = {
   hardwareAddress: string | null;
   maker: string | null;
   reportedName: string | null;
+  ssid: string | null;
   isPrivate: boolean;
   lastSeenAt: string;
   answeredLastCheck: boolean;
   uptime7d: number | null;
 };
 
-export type DeviceList = { devices: DeviceRow[]; counts: Record<DeviceFilter, number> };
+export type DeviceList = {
+  devices: DeviceRow[];
+  counts: Record<DeviceFilter, number>;
+  /** When the UniFi controller was last read; null when it never was. */
+  wifiReadAt: string | null;
+};
 
 export type DownDevice = {
   id: string;
@@ -137,6 +145,7 @@ function addressBrief(o: Json): AddressBrief {
     maker: strOrNull(o, "maker"),
     reportedName: strOrNull(o, "reported_name"),
     ipAddress: str(o, "ip_address"),
+    ssid: strOrNull(o, "ssid"),
   };
 }
 
@@ -152,6 +161,7 @@ function deviceRow(o: Json): DeviceRow {
     hardwareAddress: strOrNull(o, "hardware_address"),
     maker: strOrNull(o, "maker"),
     reportedName: strOrNull(o, "reported_name"),
+    ssid: strOrNull(o, "ssid"),
     isPrivate: bool(o, "is_private"),
     lastSeenAt: str(o, "last_seen_at"),
     answeredLastCheck: bool(o, "answered_last_check"),
@@ -164,7 +174,11 @@ export function parseDeviceList(body: unknown): DeviceList {
   const counts = rec(o.counts, "counts");
   const parsed = {} as Record<DeviceFilter, number>;
   for (const key of FILTERS) parsed[key] = num(counts, key);
-  return { devices: list(o, "devices", deviceRow), counts: parsed };
+  return {
+    devices: list(o, "devices", deviceRow),
+    counts: parsed,
+    wifiReadAt: strOrNull(o, "wifi_read_at"),
+  };
 }
 
 export function parseOverview(body: unknown): Overview {

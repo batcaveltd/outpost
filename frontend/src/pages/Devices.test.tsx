@@ -18,6 +18,7 @@ function row(overrides: Record<string, unknown>) {
     hardware_address: "74:83:c2:10:00:01",
     maker: "Ubiquiti",
     reported_name: null,
+    ssid: null,
     is_private: false,
     last_seen_at: new Date().toISOString(),
     answered_last_check: true,
@@ -46,7 +47,7 @@ function reply(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function stubList(body: unknown = { devices: ROWS, counts: COUNTS }) {
+function stubList(body: unknown = { devices: ROWS, counts: COUNTS, wifi_read_at: null }) {
   const fetchMock = vi.fn(async (_url: string) => reply(200, body));
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
@@ -131,7 +132,7 @@ it("searches by name, IP or hardware address", async () => {
   const fetchMock = stubList();
   renderPage();
 
-  fireEvent.change(await screen.findByLabelText("Search name, IP or hardware address"), {
+  fireEvent.change(await screen.findByLabelText("Search name, IP, hardware address or WiFi network"), {
     target: { value: "A4:CF" },
   });
 
@@ -139,7 +140,7 @@ it("searches by name, IP or hardware address", async () => {
 });
 
 it("says when no device matches", async () => {
-  stubList({ devices: [], counts: COUNTS });
+  stubList({ devices: [], counts: COUNTS, wifi_read_at: null });
   renderPage();
 
   expect(await screen.findByText("No device matches.")).toBeTruthy();
@@ -174,6 +175,7 @@ it("says Now only for a device that answered the last check", async () => {
       row({ id: "b", name: "Sonos Connect", last_seen_at: seen, answered_last_check: false }),
     ],
     counts: { ...COUNTS, all: 2 },
+    wifi_read_at: null,
   });
   renderPage();
 
@@ -182,4 +184,39 @@ it("says Now only for a device that answered the last check", async () => {
   expect(within(router!).getByText("Now")).toBeTruthy();
   expect(within(sonos!).queryByText("Now")).toBeNull();
   expect(within(sonos!).getByText(clock(seen))).toBeTruthy();
+});
+
+it("shows the WiFi network once the controller has been read", async () => {
+  stubList({
+    devices: [row({ id: "a", name: "Lamp", ssid: "IoT" }), row({ id: "b", name: "Switch" })],
+    counts: { ...COUNTS, all: 2 },
+    wifi_read_at: new Date().toISOString(),
+  });
+  renderPage();
+
+  const table = await screen.findByRole("table");
+  const [head, lamp, wired] = within(table).getAllByRole("row");
+  expect(within(head!).getByText("WiFi")).toBeTruthy();
+  expect(within(lamp!).getByText("IoT")).toBeTruthy();
+  expect(within(wired!).getByText("—")).toBeTruthy();
+  expect(screen.queryByText(/last read/)).toBeNull();
+});
+
+it("says when the WiFi networks are old", async () => {
+  stubList({
+    devices: [row({ id: "a", name: "Lamp", ssid: "IoT" })],
+    counts: { ...COUNTS, all: 1 },
+    wifi_read_at: new Date(Date.now() - 60 * 60_000).toISOString(),
+  });
+  renderPage();
+
+  expect(await screen.findByText(/WiFi networks were last read at/)).toBeTruthy();
+});
+
+it("has no WiFi column when no controller is set up", async () => {
+  stubList({ devices: [row({ id: "a", name: "Lamp" })], counts: { ...COUNTS, all: 1 }, wifi_read_at: null });
+  renderPage();
+
+  await screen.findByRole("table");
+  expect(screen.queryByText("WiFi")).toBeNull();
 });

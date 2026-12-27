@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_
 from sqlalchemy import case, exists, func, or_, select
 from sqlalchemy.orm import Session
 
-from app.network.checks import display_name
+from app.network.checks import display_name, monitor_state
 from app.network.models import Activity, Address, Device, IpHistory, StatePeriod
 from app.network.settings import read_settings
 from app.network.uptime import (
@@ -60,6 +60,8 @@ class AddressBrief(BaseModel):
     maker: str | None
     reported_name: str | None
     ip_address: str
+    # The WiFi network it was on when it last answered; null when not known to be on WiFi.
+    ssid: str | None
 
 
 class DeviceRow(BaseModel):
@@ -75,6 +77,7 @@ class DeviceRow(BaseModel):
     hardware_address: str | None
     maker: str | None
     reported_name: str | None
+    ssid: str | None
     is_private: bool
     last_seen_at: datetime
     # False from the first missed check, which for a watched device is before it counts as down.
@@ -87,6 +90,8 @@ class DeviceList(BaseModel):
     devices: list[DeviceRow]
     # How many devices each filter would show, before the search is applied.
     counts: dict[str, int]
+    # When the UniFi controller was last read; null when it never was.
+    wifi_read_at: datetime | None
 
 
 class DownDevice(BaseModel):
@@ -239,6 +244,7 @@ def brief(address: Address) -> AddressBrief:
         maker=address.maker,
         reported_name=address.reported_name,
         ip_address=str(address.ip_address),
+        ssid=address.ssid,
     )
 
 
@@ -405,6 +411,7 @@ def list_devices(
                             Address.hardware_address.like(mac_pattern, escape="\\"),
                             func.host(Address.ip_address).like(pattern, escape="\\"),
                             Address.reported_name.ilike(pattern, escape="\\"),
+                            Address.ssid.ilike(pattern, escape="\\"),
                         ),
                     )
                 ),
@@ -440,6 +447,7 @@ def list_devices(
                 hardware_address=primary.hardware_address if primary else None,
                 maker=primary.maker if primary else None,
                 reported_name=primary.reported_name if primary else None,
+                ssid=primary.ssid if primary else None,
                 is_private=primary.is_private if primary else False,
                 last_seen_at=device.last_seen_at,
                 answered_last_check=device.first_missed_at is None,
@@ -450,7 +458,11 @@ def list_devices(
                 ),
             )
         )
-    return DeviceList(devices=rows, counts=_filter_counts(session))
+    return DeviceList(
+        devices=rows,
+        counts=_filter_counts(session),
+        wifi_read_at=monitor_state(session).wifi_read_at,
+    )
 
 
 def _filter_counts(session: Session) -> dict[str, int]:

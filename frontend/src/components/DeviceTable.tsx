@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { type DeviceFilter, type DeviceList, type DeviceRow, FILTERS, listDevices, messageOf } from "../api";
-import { clock, deviceName, percent, unknown } from "../format";
+import { clock, deviceName, minutesSince, percent, unknown } from "../format";
 import { StateBadge } from "./StateBadge";
 
 const FILTER_WORDS: Record<DeviceFilter, string> = {
@@ -33,6 +33,14 @@ function stateOf(device: DeviceRow) {
 function lastSeen(device: DeviceRow): string {
   const answering = device.state === "up" || device.state === "online";
   return answering && device.answeredLastCheck ? "Now" : clock(device.lastSeenAt);
+}
+
+/** Older than this, the WiFi networks shown may no longer be right. */
+const WIFI_STALE_MINUTES = 15;
+
+function wifiNote(readAt: string | null): string {
+  if (readAt === null || minutesSince(readAt) < WIFI_STALE_MINUTES) return "";
+  return ` WiFi networks were last read at ${clock(readAt)}.`;
 }
 
 /** The device list with its filters and search (R34, R35). Devices needing attention come first. */
@@ -78,8 +86,8 @@ export function DeviceTable({ refresh = 0 }: Props) {
         <input
           type="search"
           className="search"
-          aria-label="Search name, IP or hardware address"
-          placeholder="Search name, IP or hardware address"
+          aria-label="Search name, IP, hardware address or WiFi network"
+          placeholder="Search name, IP, hardware address or WiFi"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -104,6 +112,7 @@ export function DeviceTable({ refresh = 0 }: Props) {
                 <th>Device</th>
                 <th>State</th>
                 <th>IP address</th>
+                {data.wifiReadAt !== null && <th>WiFi</th>}
                 <th>Maker</th>
                 <th>Alerts</th>
                 <th>Last seen</th>
@@ -125,6 +134,7 @@ export function DeviceTable({ refresh = 0 }: Props) {
                       <StateBadge state={stateOf(device)} />
                     </td>
                     <td className="mono">{device.ipAddress ?? ""}</td>
+                    {data.wifiReadAt !== null && <td>{device.ssid ?? "—"}</td>}
                     <td>{unknown(device.maker)}</td>
                     <td>{device.watched ? "Watched" : "Not watched"}</td>
                     <td>{lastSeen(device)}</td>
@@ -136,7 +146,7 @@ export function DeviceTable({ refresh = 0 }: Props) {
           </table>
           <p className="muted small">
             Showing {data.devices.length} of {data.counts.all}. Devices that need attention are listed first. Uptime
-            is shown for watched devices only.
+            is shown for watched devices only.{wifiNote(data.wifiReadAt)}
           </p>
         </>
       )}

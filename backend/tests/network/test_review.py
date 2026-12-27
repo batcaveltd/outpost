@@ -59,6 +59,7 @@ def test_review_lists_what_the_monitor_saw_for_each_new_device(first_scan):
         "is_private": False,
         "maker": "Espressif",
         "reported_name": "esp-4f2a",
+        "ssid": None,
         "ip_address": "192.168.1.83",
     }
     assert datetime.fromisoformat(sensor["first_seen_at"]) < ago(9)

@@ -106,6 +106,11 @@ that miss the sweep are asked again in a second, short scan before they count as
 ([why](learnings/a-full-sweep-misses-healthy-devices.md)). `fake` (set for the dev
 `monitor` in `compose.yaml`) reads `backend/dev/fake_network.json` on every check.
 
+After a scan the router answered, `backend/app/network/wifi.py` reads the WiFi network of each
+client from a self-hosted UniFi controller, if `UNIFI_URL` is set (`POST /api/login`, then
+`GET /api/s/<site>/stat/sta`). A failed read changes nothing, is logged, and is not tried
+again for 10 minutes. Only the monitor is given the controller's account.
+
 `GET network/monitor` gives the header its status: `waiting_for_range`, `checking`, or
 `not_checking` when the heartbeat is older than two check intervals, plus seconds since the
 last check finished.
