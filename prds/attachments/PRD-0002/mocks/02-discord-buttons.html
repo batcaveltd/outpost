@@ -1,0 +1,155 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Outpost in Discord: buttons</title><style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#f6f5f2, #15171a); --surface: light-dark(#ffffff, #1e2126);
+  --text: light-dark(#1c1e21, #e8e6e1); --muted: light-dark(#666b73, #9aa0a8);
+  --border: light-dark(#dedbd3, #2f343b); --accent: light-dark(#b4410e, #f08a4b);
+  --error: light-dark(#a3231b, #ff8a80); --warn: light-dark(#8a4b00, #f0b04b);
+  --ok: light-dark(#1f6b3a, #6fcf8e);
+  --tint: light-dark(#f1efe9, #252930);
+  font-family: system-ui, sans-serif; line-height: 1.5; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+a { color: var(--accent); text-decoration: none; }
+header.top { display: flex; align-items: center; gap: 20px; padding: 12px 24px;
+  background: var(--surface); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 700; font-size: 16px; letter-spacing: .2px; }
+.module { border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font-size: 13px; color: var(--muted); }
+.module b { color: var(--text); font-weight: 600; }
+nav.main { display: flex; gap: 4px; }
+nav.main a { color: var(--muted); padding: 6px 10px; border-radius: 6px; }
+nav.main a.on { color: var(--text); background: var(--tint); font-weight: 600; }
+.count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px;
+  background: var(--accent); color: var(--surface); font-size: 11px; font-weight: 700; text-align: center; }
+.monitor { margin-left: auto; font-size: 13px; color: var(--muted); }
+.monitor b { color: var(--ok); font-weight: 600; }
+.shell { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: calc(100vh - 51px); }
+.shell.nochat { grid-template-columns: minmax(0, 1fr); }
+main { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+main.narrow { max-width: 980px; margin: 0 auto; width: 100%; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 10px; }
+h3 { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 600; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.small { font-size: 12.5px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+.card.warnc { border-left: 4px solid var(--warn); }
+.card.errc { border-left: 4px solid var(--error); }
+.row { display: flex; gap: 16px; }
+.row > * { flex: 1; min-width: 0; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.stat .n { font-size: 26px; font-weight: 700; line-height: 1.2; }
+.stat .l { color: var(--muted); font-size: 13px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 11px;
+  font-size: 12.5px; font-weight: 600; border: 1px solid currentColor; white-space: nowrap; }
+.pill.up { color: var(--ok); } .pill.down { color: var(--error); }
+.pill.away, .pill.online { color: var(--muted); } .pill.new { color: var(--accent); }
+.pill.unk { color: var(--warn); } .pill.nodata { color: var(--muted); border-style: dashed; }
+.tag { display: inline-block; padding: 0 7px; border-radius: 4px; font-size: 12px; background: var(--tint); color: var(--muted); }
+.tag.warn { color: var(--warn); }
+button, .btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); cursor: pointer; display: inline-block; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+.btn.quiet { border-color: transparent; color: var(--accent); padding-left: 4px; padding-right: 4px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .4px;
+  padding: 6px 10px; border-bottom: 1px solid var(--border); }
+td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.chip { padding: 3px 10px; border: 1px solid var(--border); border-radius: 14px; font-size: 13px; color: var(--muted); background: var(--surface); }
+.chip.on { color: var(--text); border-color: var(--text); font-weight: 600; }
+.search { margin-left: auto; border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; width: 250px; color: var(--muted); background: var(--surface); }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.field label { font-size: 12.5px; font-weight: 600; }
+.input { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; background: var(--bg); min-height: 33px; }
+.input.focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.toggle { display: inline-flex; align-items: center; gap: 8px; }
+.sw { display: inline-block; width: 34px; height: 20px; border-radius: 10px; background: var(--border); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); }
+.sw.on { background: var(--accent); } .sw.on::after { left: 16px; }
+dl.kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; margin: 0; }
+dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
+.timeline { display: flex; height: 22px; border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
+.timeline .u { background: var(--ok); opacity: .75; } .timeline .d { background: var(--error); }
+.timeline .n { background: repeating-linear-gradient(45deg, var(--tint), var(--tint) 4px, var(--border) 4px, var(--border) 8px); }
+.axis { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.reason { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.banner { background: var(--tint); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 13px; }
+.statelabel { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 14px; margin-top: 8px; }
+/* chat */
+aside.chat { border-left: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; }
+.chathead { padding: 12px 16px; border-bottom: 1px solid var(--border); font-weight: 600; display: flex; justify-content: space-between; }
+.msgs { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+.msg { max-width: 92%; }
+.msg .who { font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+.bubble { border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; background: var(--bg); }
+.msg.me { align-self: flex-end; } .msg.me .bubble { background: var(--tint); }
+.msg.me .who { text-align: right; }
+.msg.alert .bubble { border-left: 4px solid var(--error); }
+.msg.alert.newd .bubble { border-left-color: var(--accent); }
+.msg.alert.okd .bubble { border-left-color: var(--ok); }
+.src { margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--border); font-size: 12px; color: var(--muted); }
+.diff { margin: 7px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+.diff li { display: grid; grid-template-columns: 80px 1fr; gap: 8px; }
+.diff s { color: var(--muted); }
+.bubble .actions { margin-top: 8px; }
+.bubble .btn { padding: 3px 9px; font-size: 12.5px; }
+.composer { border-top: 1px solid var(--border); padding: 12px 16px; display: flex; gap: 8px; }
+.composer .input { flex: 1; color: var(--muted); }
+.chatpage { max-width: 760px; margin: 0 auto; width: 100%; display: flex; flex-direction: column; min-height: calc(100vh - 51px);
+  background: var(--surface); border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.note { font-size: 12px; color: var(--muted); padding: 10px 24px 18px; }
+@media (max-width: 700px) {
+  header.top { padding: 10px 14px; gap: 10px; }
+  nav.main a:not(.on), .module, .monitor span { display: none; }
+  .chatpage { border: 0; }
+  .msgs { padding: 12px; } .msg { max-width: 96%; }
+  .note { padding: 8px 14px 14px; }
+}
+
+.wrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; max-width: 1232px; margin: 0 auto; padding: 24px; }
+.wrap.one { grid-template-columns: minmax(0, 1fr); max-width: 900px; }
+.strip { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 24px; display: flex; gap: 14px; align-items: baseline; }
+.strip b { font-size: 16px; }
+.dframe { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.dhead { display: flex; gap: 10px; align-items: baseline; padding: 11px 16px; border-bottom: 1px solid var(--border); }
+.dhead b { font-size: 15px; }
+.dbody { padding: 6px 16px 16px; }
+.day { text-align: center; font-size: 12px; color: var(--muted); margin: 12px 0 4px; display: flex; align-items: center; gap: 10px; }
+.day::before, .day::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.dmsg { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 12px; padding: 10px 0 4px; }
+.av { width: 38px; height: 38px; border-radius: 50%; background: var(--tint); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.av.bot { background: var(--text); color: var(--surface); border-color: var(--text); }
+.who2 { display: flex; gap: 8px; align-items: baseline; }
+.who2 b { font-size: 14px; }
+.who2 .t { font-size: 12px; color: var(--muted); }
+.bot-tag { font-size: 10.5px; font-weight: 700; letter-spacing: .4px; padding: 0 5px; border-radius: 3px; background: var(--tint); color: var(--muted); border: 1px solid var(--border); }
+.mention { background: var(--tint); border-radius: 3px; padding: 0 4px; font-weight: 600; }
+.embed { margin-top: 5px; border: 1px solid var(--border); border-left: 4px solid var(--muted); border-radius: 6px; padding: 10px 14px; background: var(--bg); max-width: 620px; }
+.embed.down { border-left-color: var(--error); } .embed.ok { border-left-color: var(--ok); } .embed.new { border-left-color: var(--accent); }
+.embed h4 { margin: 0 0 3px; font-size: 14.5px; }
+.embed dl.kv { grid-template-columns: 130px 1fr; margin-top: 8px; font-size: 13px; }
+.embed .foot { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.dbtns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.dbtns .btn { font-size: 12.5px; padding: 4px 11px; background: var(--surface); }
+.dbtns .btn.primary { background: var(--accent); }
+.replyto { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.eph { margin-top: 5px; border: 1px dashed var(--border); border-radius: 6px; padding: 9px 14px; max-width: 620px; background: var(--bg); }
+.eph .foot { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.notes { display: flex; flex-direction: column; gap: 12px; }
+.notes .card { padding: 12px 14px; font-size: 13px; }
+.notes h3 { margin-bottom: 4px; }
+.pair { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; padding: 16px 0; border-top: 1px solid var(--border); }
+.pair:first-child { border-top: 0; padding-top: 4px; }
+.pair .lab { font-size: 13px; }
+.pair .lab b { display: block; font-size: 14px; margin-bottom: 2px; }
+.form { border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: var(--bg); max-width: 420px; margin-bottom: 10px; }
+.arrow { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; margin: 10px 0 2px; }
+.plain { margin-top: 2px; }
+</style><script>if(location.search.indexOf('dark')>-1)document.documentElement.style.colorScheme='dark';else if(location.search.indexOf('light')>-1)document.documentElement.style.colorScheme='light';</script></head><body><div class="strip"><b>Outpost in Discord</b><span class="muted small">Schematic of the Discord channel. It shows content and controls, not Discord's own styling.</span></div><div class="wrap one"><div class="dframe"><div class="dhead"><b># network</b><span class="muted small">What each button does to its message</span></div><div class="dbody"><div class="pair"><div class="lab"><b>Name and keep</b>On a new-device alert. A short form asks for a name and whether to watch it. The alert then says what changed and offers Undo.</div><div><div class="form"><h2 style="font-size:14px">Name and keep this device</h2><div class="field"><label>Name</label><div class="input focus">Porch light plug</div></div><div class="field"><label>Watch it</label><div class="input" style="max-width:260px">No, do not alert me when it goes down</div></div><div class="actions"><span class="btn primary">Keep device</span><span class="btn quiet">Cancel</span></div></div><div class="arrow">The alert after Keep device</div><div class="dmsg"><div class="av bot">O</div><div><div class="who2"><b>Outpost</b><span class="bot-tag">BOT</span><span class="t">10:14 AM</span> <span class="t">(edited)</span></div><div class="embed new"><h4>Kept as Porch light plug. Not watched.</h4>TP-Link, HS103, 192.168.1.88.<div class="foot">Changed by chris from Discord at 10:16 AM.</div><div class="dbtns"><span class="btn">Undo</span><span class="btn">Open in Outpost</span></div></div></div></div></div></div><div class="pair"><div class="lab"><b>Mute 1 hour</b>On a Down alert. The alert shows when the mute ends. The button becomes Unmute.</div><div><div class="dmsg"><div class="av bot">O</div><div><div class="who2"><b>Outpost</b><span class="bot-tag">BOT</span><span class="t">4:50 PM</span> <span class="t">(edited)</span></div><div class="embed down"><h4>Office printer is down.</h4>It stopped answering at 4:47 PM, 16 minutes ago.<div class="foot">Muted until 5:51 PM by chris. No message will be posted when it comes back. This message will still update.</div><div class="dbtns"><span class="btn">Unmute</span><span class="btn">False alarm</span><span class="btn">Open in Outpost</span></div></div></div></div></div></div><div class="pair"><div class="lab"><b>False alarm</b>On any Down alert, during or after the outage. Counts in the false-alarm measure. Undo takes it back.</div><div><div class="dmsg"><div class="av bot">O</div><div><div class="who2"><b>Outpost</b><span class="bot-tag">BOT</span><span class="t">2:05 PM</span> <span class="t">(edited)</span></div><div class="embed ok"><h4>Basement NAS is back up.</h4>It was down for 17 minutes, from 2:02 PM to 2:19 PM.<div class="foot">Marked as a false alarm by chris at 2:21 PM.</div><div class="dbtns"><span class="btn">Undo</span><span class="btn">Open in Outpost</span></div></div></div></div></div></div><div class="pair"><div class="lab"><b>Someone else presses a button</b>Anyone in the channel who is not the linked account gets a private answer. The alert does not change.</div><div><div class="eph"><b>Only the owner of this Outpost can change things from Discord.</b> Nothing was changed.<div class="foot">Only the person who pressed the button sees this.</div></div></div></div><div class="pair"><div class="lab"><b>The button no longer applies</b>A button acts on the device as it is now. If there is nothing left to do, Outpost says why.</div><div><div class="eph"><b>This device was already kept</b> as Porch light plug at 10:16 AM. Nothing was changed.<div class="foot">Only the person who pressed the button sees this.</div></div></div></div></div></div><p class="small muted">Mock. All devices, addresses, people and times are invented sample data.</p></div></body></html>

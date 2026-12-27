@@ -1,0 +1,177 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Outpost: Settings, Discord</title><style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#f6f5f2, #15171a); --surface: light-dark(#ffffff, #1e2126);
+  --text: light-dark(#1c1e21, #e8e6e1); --muted: light-dark(#666b73, #9aa0a8);
+  --border: light-dark(#dedbd3, #2f343b); --accent: light-dark(#b4410e, #f08a4b);
+  --error: light-dark(#a3231b, #ff8a80); --warn: light-dark(#8a4b00, #f0b04b);
+  --ok: light-dark(#1f6b3a, #6fcf8e);
+  --tint: light-dark(#f1efe9, #252930);
+  font-family: system-ui, sans-serif; line-height: 1.5; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+a { color: var(--accent); text-decoration: none; }
+header.top { display: flex; align-items: center; gap: 20px; padding: 12px 24px;
+  background: var(--surface); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 700; font-size: 16px; letter-spacing: .2px; }
+.module { border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font-size: 13px; color: var(--muted); }
+.module b { color: var(--text); font-weight: 600; }
+nav.main { display: flex; gap: 4px; }
+nav.main a { color: var(--muted); padding: 6px 10px; border-radius: 6px; }
+nav.main a.on { color: var(--text); background: var(--tint); font-weight: 600; }
+.count { display: inline-block; min-width: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px;
+  background: var(--accent); color: var(--surface); font-size: 11px; font-weight: 700; text-align: center; }
+.monitor { margin-left: auto; font-size: 13px; color: var(--muted); }
+.monitor b { color: var(--ok); font-weight: 600; }
+.shell { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: calc(100vh - 51px); }
+.shell.nochat { grid-template-columns: minmax(0, 1fr); }
+main { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+main.narrow { max-width: 980px; margin: 0 auto; width: 100%; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 10px; }
+h3 { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 600; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.small { font-size: 12.5px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+.card.warnc { border-left: 4px solid var(--warn); }
+.card.errc { border-left: 4px solid var(--error); }
+.row { display: flex; gap: 16px; }
+.row > * { flex: 1; min-width: 0; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.stat .n { font-size: 26px; font-weight: 700; line-height: 1.2; }
+.stat .l { color: var(--muted); font-size: 13px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 11px;
+  font-size: 12.5px; font-weight: 600; border: 1px solid currentColor; white-space: nowrap; }
+.pill.up { color: var(--ok); } .pill.down { color: var(--error); }
+.pill.away, .pill.online { color: var(--muted); } .pill.new { color: var(--accent); }
+.pill.unk { color: var(--warn); } .pill.nodata { color: var(--muted); border-style: dashed; }
+.tag { display: inline-block; padding: 0 7px; border-radius: 4px; font-size: 12px; background: var(--tint); color: var(--muted); }
+.tag.warn { color: var(--warn); }
+button, .btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); cursor: pointer; display: inline-block; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
+.btn.quiet { border-color: transparent; color: var(--accent); padding-left: 4px; padding-right: 4px; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .4px;
+  padding: 6px 10px; border-bottom: 1px solid var(--border); }
+td { padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.chip { padding: 3px 10px; border: 1px solid var(--border); border-radius: 14px; font-size: 13px; color: var(--muted); background: var(--surface); }
+.chip.on { color: var(--text); border-color: var(--text); font-weight: 600; }
+.search { margin-left: auto; border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; width: 250px; color: var(--muted); background: var(--surface); }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.field label { font-size: 12.5px; font-weight: 600; }
+.input { border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; background: var(--bg); min-height: 33px; }
+.input.focus { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.toggle { display: inline-flex; align-items: center; gap: 8px; }
+.sw { display: inline-block; width: 34px; height: 20px; border-radius: 10px; background: var(--border); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); }
+.sw.on { background: var(--accent); } .sw.on::after { left: 16px; }
+dl.kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; margin: 0; }
+dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; }
+.timeline { display: flex; height: 22px; border-radius: 4px; overflow: hidden; border: 1px solid var(--border); }
+.timeline .u { background: var(--ok); opacity: .75; } .timeline .d { background: var(--error); }
+.timeline .n { background: repeating-linear-gradient(45deg, var(--tint), var(--tint) 4px, var(--border) 4px, var(--border) 8px); }
+.axis { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+.legend i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.reason { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.banner { background: var(--tint); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 13px; }
+.statelabel { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 14px; margin-top: 8px; }
+/* chat */
+aside.chat { border-left: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; }
+.chathead { padding: 12px 16px; border-bottom: 1px solid var(--border); font-weight: 600; display: flex; justify-content: space-between; }
+.msgs { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+.msg { max-width: 92%; }
+.msg .who { font-size: 11.5px; color: var(--muted); margin-bottom: 2px; }
+.bubble { border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; background: var(--bg); }
+.msg.me { align-self: flex-end; } .msg.me .bubble { background: var(--tint); }
+.msg.me .who { text-align: right; }
+.msg.alert .bubble { border-left: 4px solid var(--error); }
+.msg.alert.newd .bubble { border-left-color: var(--accent); }
+.msg.alert.okd .bubble { border-left-color: var(--ok); }
+.src { margin-top: 7px; padding-top: 7px; border-top: 1px dashed var(--border); font-size: 12px; color: var(--muted); }
+.diff { margin: 7px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+.diff li { display: grid; grid-template-columns: 80px 1fr; gap: 8px; }
+.diff s { color: var(--muted); }
+.bubble .actions { margin-top: 8px; }
+.bubble .btn { padding: 3px 9px; font-size: 12.5px; }
+.composer { border-top: 1px solid var(--border); padding: 12px 16px; display: flex; gap: 8px; }
+.composer .input { flex: 1; color: var(--muted); }
+.chatpage { max-width: 760px; margin: 0 auto; width: 100%; display: flex; flex-direction: column; min-height: calc(100vh - 51px);
+  background: var(--surface); border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.note { font-size: 12px; color: var(--muted); padding: 10px 24px 18px; }
+@media (max-width: 700px) {
+  header.top { padding: 10px 14px; gap: 10px; }
+  nav.main a:not(.on), .module, .monitor span { display: none; }
+  .chatpage { border: 0; }
+  .msgs { padding: 12px; } .msg { max-width: 96%; }
+  .note { padding: 8px 14px 14px; }
+}
+</style><script>if(location.search.indexOf('dark')>-1)document.documentElement.style.colorScheme='dark';else if(location.search.indexOf('light')>-1)document.documentElement.style.colorScheme='light';</script></head><body><header class="top"><span class="brand">Outpost</span><span class="module">Module: <b>Network</b></span><nav class="main"><a href="#" class="">Overview</a><a href="#" class="">Devices</a><a href="#" class="">Review<span class="count">3</span></a><a href="#" class="">Chat</a><a href="#" class="">Activity</a><a href="#" class="on">Settings</a></nav><span class="monitor"><b>&#9679; Checking</b><span> every 60 seconds. Last check 12 seconds ago.</span></span><span class="btn" style="margin-left:12px;padding:4px 10px">Sign out</span></header><div class="shell nochat ">
+<main class="narrow">
+  <div class="actions"><h1>Settings</h1><span class="muted">Network module</span></div>
+  <p class="small muted">Only the cards this PRD adds or changes are shown. Network, Up and down, New devices, Records and Sign-in stay as built. The New and Changed tags are notes for the reader, not part of the screen.</p>
+  <div class="row">
+    <div class="card">
+      <div class="actions" style="margin-bottom:10px"><h2 style="margin:0">Alerts</h2><span class="tag" style="color:var(--warn)">Changed</span></div>
+      <div class="field"><label>Send alerts to</label><span class="toggle"><span class="sw on"></span>Chat (always on)</span><span class="toggle"><span class="sw "></span>A notification on my phone, through ntfy</span><span class="toggle"><span class="sw on"></span>Discord, # network</span><span class="small muted">With ntfy and Discord both on, your phone gets each alert twice.</span></div><div class="field"><label>ntfy topic URL</label><div class="input muted mono">https://ntfy.sh/your-topic</div></div><div class="field"><label>Quiet hours</label><span class="toggle"><span class="sw on"></span>Quiet hours</span><div class="input" style="max-width:260px;margin-top:4px">From 11:00 PM to 7:00 AM</div><span class="small muted">Alerts still land in chat. In Discord they are posted without a notification, and one summary that mentions you is posted when quiet hours end. ntfy gets one summary.</span></div>
+      <div class="field"><span class="btn" style="align-self:flex-start">Send test</span>
+        <span class="small muted">Chat: sent. Discord: posted to # network. ntfy: off.</span></div>
+    </div>
+    <div class="card">
+      <div class="actions" style="margin-bottom:10px"><h2 style="margin:0">Discord</h2><span class="tag" style="color:var(--accent)">New</span><span class="pill up">&#9679; Connected</span><span class="small muted">since Dec 14</span></div>
+      <dl class="kv" style="margin-bottom:14px">
+        <dt>Server</dt><dd>Home</dd>
+        <dt>Channel</dt><dd># network <a href="#" class="small">Change</a></dd>
+        <dt>Your account</dt><dd>chris <a href="#" class="small">Change</a><div class="muted small">Only this Discord account can press buttons or chat.</div></dd>
+        <dt>Connection secret</dt><dd>Saved Dec 14. Hidden. <a href="#" class="small">Replace</a></dd>
+        <dt>Last message</dt><dd>Delivered today, 4:50 PM</dd>
+      </dl>
+      <p class="small muted" style="margin-bottom:12px">Outpost posts and reads in this one channel only. It sends no direct messages. This site still answers only on the home network.</p>
+      <div class="actions"><span class="btn">Disconnect</span></div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="card">
+      <div class="actions" style="margin-bottom:10px"><h2 style="margin:0">In Discord</h2><span class="tag" style="color:var(--accent)">New</span></div>
+      <div class="field"><label>Mention me for</label><span class="toggle"><span class="sw on"></span>Down alerts</span><span class="toggle"><span class="sw on"></span>New and Not recognized devices</span><span class="toggle"><span class="sw "></span>Up alerts</span><span class="toggle"><span class="sw "></span>The daily summary</span><span class="small muted">A mention notifies your phone even if you set the channel to mentions only.</span></div><div class="field"><label>Daily summary</label><span class="toggle"><span class="sw on"></span>Post a summary of the day before</span><div class="input" style="max-width:160px;margin-top:4px">8:00 AM</div><span class="small muted">Posted on quiet days too.</span></div><div class="field"><label>Addresses</label><span class="toggle"><span class="sw on"></span>Show IP and hardware addresses in Discord messages</span><span class="small muted">Off: Discord messages name the device and maker only.</span></div>
+    </div>
+    <div class="card">
+      <div class="actions" style="margin-bottom:10px"><h2 style="margin:0">Chat</h2><span class="tag" style="color:var(--warn)">Changed</span></div>
+      <div class="field"><label></label><span class="toggle"><span class="sw on"></span>Chat is on</span></div>
+      <p class="small muted">Chat answers here and in the Discord channel, with the language model that runs on this machine. Questions and answers in Discord pass through Discord. With chat off, alerts, buttons and the daily summary still work.</p>
+    </div>
+  </div>
+  <div class="card">
+    <div class="actions" style="margin-bottom:10px"><h2 style="margin:0">Discord, since Dec 14</h2><span class="tag" style="color:var(--accent)">New</span></div>
+    <div class="row">
+      <div><h3>Alerts posted</h3><div class="stat"><div class="n">17</div></div><p class="reason">Middle time from the alert being sent to the post: 2 seconds.</p></div>
+      <div><h3>Held</h3><div class="stat"><div class="n">2</div></div><p class="reason">Posted late in 1 catch-up message.</p></div>
+      <div><h3>Longest time unreachable</h3><div class="stat"><div class="n">2 h 35 min</div></div><p class="reason">Dec 18, 1:05 PM to 3:40 PM.</p></div>
+      <div><h3>Handled in Discord</h3><div class="stat"><div class="n">9 of 17</div></div><p class="reason">Alerts followed by a button or a chat change in Discord.</p></div>
+    </div>
+  </div>
+  <div class="actions"><span class="btn primary">Save settings</span></div>
+
+  <div class="statelabel">The Discord card before it is connected</div>
+  <div class="card">
+    <div class="actions" style="margin-bottom:10px"><h2 style="margin:0">Discord</h2><span class="pill nodata">Not connected</span></div>
+    <div class="banner" style="margin-bottom:12px">Nothing is posted to Discord. Alerts reach chat and ntfy as before.</div>
+    <div class="row">
+      <div class="field"><label>1. Connection secret</label><div class="input muted">Paste it here. Stored on this machine, not shown again.</div></div>
+      <div class="field"><label>2. Server and channel</label><div class="input muted">Pick after step 1</div></div>
+      <div class="field"><label>3. Your Discord account</label><div class="input muted">Pick after step 2</div></div>
+    </div>
+    <div class="actions"><span class="btn primary">Connect</span></div>
+  </div>
+
+  <div class="statelabel">Under the header when Discord cannot be reached</div>
+  <div class="banner" style="border-left:4px solid var(--warn)"><b>Discord has not been reachable since 1:05 PM.</b> Alerts are being held for Discord. They still appear in chat here.</div>
+  <p class="small muted">Mock. All devices, addresses, people and times are invented sample data.</p>
+</main>
+</div></body></html>
