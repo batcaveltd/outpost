@@ -1,5 +1,5 @@
 import { request } from "./client";
-import { type Json, num, numOrNull, rec, strOrNull } from "./parse";
+import { type Json, num, numOrNull, rec, str, strOrNull } from "./parse";
 
 export type AlertTiming = { medianSeconds: number | null; alerts: number };
 
@@ -15,10 +15,41 @@ export type Measures = {
   /** New devices only: Not recognized devices have been reviewed. */
   waitingForReview: number;
   oldestWaitingSince: string | null;
+  /** The four Discord figures (PRD-0002 R56); null while Discord is not connected. */
+  discord: DiscordFigures | null;
+};
+
+export type DiscordFigures = {
+  /** The start of the window: 30 days ago, or when Discord was connected if later. */
+  since: string;
+  alertsPosted: AlertTiming;
+  alertsHeld: number;
+  catchUps: number;
+  longestUnreachable: { seconds: number; startedAt: string; endedAt: string | null } | null;
+  alertsHandled: number;
 };
 
 function timing(o: Json): AlertTiming {
   return { medianSeconds: numOrNull(o, "median_seconds"), alerts: num(o, "alerts") };
+}
+
+function discordFigures(value: unknown): DiscordFigures | null {
+  if (value === null || value === undefined) return null;
+  const o = rec(value, "discord");
+  const longest = o.longest_unreachable;
+  let longestUnreachable: DiscordFigures["longestUnreachable"] = null;
+  if (longest !== null && longest !== undefined) {
+    const l = rec(longest, "longest_unreachable");
+    longestUnreachable = { seconds: num(l, "seconds"), startedAt: str(l, "started_at"), endedAt: strOrNull(l, "ended_at") };
+  }
+  return {
+    since: str(o, "since"),
+    alertsPosted: timing(rec(o.alerts_posted, "alerts_posted")),
+    alertsHeld: num(o, "alerts_held"),
+    catchUps: num(o, "catch_ups"),
+    longestUnreachable,
+    alertsHandled: num(o, "alerts_handled"),
+  };
 }
 
 export function parseMeasures(body: unknown): Measures {
@@ -35,6 +66,7 @@ export function parseMeasures(body: unknown): Measures {
     noDataPeriods: num(noData, "periods"),
     waitingForReview: num(review, "waiting"),
     oldestWaitingSince: strOrNull(review, "oldest_since"),
+    discord: discordFigures(o.discord),
   };
 }
 

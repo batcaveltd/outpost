@@ -22,6 +22,7 @@ const FILTER_WORDS: Record<ActivityFilter, string> = {
   new: "New devices",
   changes: "Your changes",
   monitor: "Monitor",
+  discord: "Discord",
 };
 
 function filterFrom(value: string | null): ActivityFilter {

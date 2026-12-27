@@ -3,6 +3,7 @@ import type { ChatMessage } from "../api";
 import { AlertCard } from "./AlertCard";
 import { ChangeCard } from "./ChangeCard";
 import { MatchPicker } from "./MatchPicker";
+import { SummaryCard } from "./SummaryCard";
 import { stamp } from "./values";
 
 type Props = {
@@ -28,6 +29,8 @@ export function MessageItem({ message, onChanged, onPick, onUndo }: Props) {
       </div>
       {message.kind === "alert" ? (
         <AlertCard text={message.text} alert={message.alert} onChanged={onChanged} onUndo={onUndo} />
+      ) : message.kind === "daily_summary" ? (
+        <SummaryCard text={message.text} summary={message.summary} />
       ) : (
         <div className="bubble">
           {message.text}

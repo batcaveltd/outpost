@@ -2,7 +2,7 @@ import { type UndoState, parseUndo } from "./chat";
 import { request } from "./client";
 import { type Json, bool, list, num, numOrNull, oneOf, rec, str, strOrNull } from "./parse";
 
-export const ACTIVITY_FILTERS = ["all", "state", "new", "changes", "monitor"] as const;
+export const ACTIVITY_FILTERS = ["all", "state", "new", "changes", "monitor", "discord"] as const;
 export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number];
 
 export type AlertInfo = {
@@ -65,7 +65,33 @@ export type ActivityEntry = {
   noAlert: string | null;
   /** For a change Chris made: whether Undo is offered, or why not (R65). */
   undo: UndoState | null;
+  /** For a daily summary: what became of it in Discord (PRD-0002 R54, R58). */
+  dailySummary: SummaryOutcome | null;
 };
+
+export const SUMMARY_STATUSES = ["pending", "held", "posted", "posted_late", "not_posted"] as const;
+
+export type SummaryOutcome = {
+  status: (typeof SUMMARY_STATUSES)[number];
+  dueAt: string;
+  postedAt: string | null;
+  silent: boolean;
+  mentioned: boolean;
+  note: string | null;
+};
+
+function parseSummaryOutcome(value: unknown): SummaryOutcome | null {
+  if (value === null || value === undefined) return null;
+  const o = rec(value, "daily_summary");
+  return {
+    status: oneOf(o, "status", SUMMARY_STATUSES),
+    dueAt: str(o, "due_at"),
+    postedAt: strOrNull(o, "posted_at"),
+    silent: bool(o, "silent"),
+    mentioned: bool(o, "mentioned"),
+    note: strOrNull(o, "note"),
+  };
+}
 
 export type ActivityPage = { entries: ActivityEntry[]; total: number; hasMore: boolean };
 
@@ -112,6 +138,7 @@ function parseEntry(o: Json): ActivityEntry {
     summaryAt: strOrNull(o, "summary_at"),
     noAlert: strOrNull(o, "no_alert"),
     undo: o.undo === null || o.undo === undefined ? null : parseUndo(rec(o.undo, "undo")),
+    dailySummary: parseSummaryOutcome(o.daily_summary),
   };
 }
 

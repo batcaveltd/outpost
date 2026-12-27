@@ -1,5 +1,5 @@
 import { ApiError, request } from "./client";
-import { type Json, ReplyError, bool, list, oneOf, rec, str, strOrNull } from "./parse";
+import { type Json, ReplyError, bool, list, num, oneOf, rec, str, strOrNull } from "./parse";
 
 export type ChatSource = { label: string; link: string };
 
@@ -45,7 +45,18 @@ export type ChatMessage = {
   changes: ChatChange[];
   matches: ChatMatches | null;
   alert: ChatAlert | null;
+  /** The daily summary this message is (PRD-0002 R45); null for any other message. */
+  summary: ChatSummary | null;
 };
+
+/** `title` is the summary's first words; `waiting` New devices give it a Review button. */
+export type ChatSummary = { title: string; waiting: number };
+
+function parseSummary(value: unknown): ChatSummary | null {
+  if (value === null || value === undefined) return null;
+  const o = rec(value, "summary");
+  return { title: str(o, "title"), waiting: num(o, "waiting") };
+}
 
 /** Chat is turned off in Settings: the API answers 409 to everything in chat (R64). */
 export function isChatOff(cause: unknown): boolean {
@@ -120,6 +131,7 @@ function parseMessage(o: Json): ChatMessage {
     changes: list(o, "changes", parseChange),
     matches: parseMatches(o.matches),
     alert: parseAlert(o.alert),
+    summary: parseSummary(o.summary),
   };
 }
 

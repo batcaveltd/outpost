@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: outpost architecture
-description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, how do chat answers, chat changes and Undo work, how is Discord connected from Settings, how are alerts queued, rendered and posted to the Discord channel with mentions, quiet hours and the address switch, how is one Down message kept per outage and edited when the device returns, how are alerts held while Discord is unreachable and caught up after, how do the buttons on Discord alerts reach Outpost over the Gateway, change devices with source discord, and edit the message, and how are messages in the Discord channel answered through chat, with Undo, Pick and Neither buttons and the From Discord mark?
+description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, how do chat answers, chat changes and Undo work, how is Discord connected from Settings, how are alerts queued, rendered and posted to the Discord channel with mentions, quiet hours and the address switch, how is one Down message kept per outage and edited when the device returns, how are alerts held while Discord is unreachable and caught up after, how do the buttons on Discord alerts reach Outpost over the Gateway, change devices with source discord, and edit the message, how are messages in the Discord channel answered through chat, with Undo, Pick and Neither buttons and the From Discord mark, and how is the daily summary written, held, posted late or skipped, and how are the Discord filter and the four Discord figures computed?
 tags: [architecture, overview]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -310,10 +310,49 @@ entry) to `sent_at` over sent `down` and `repeated` alerts; the median from the 
 No data minutes clipped to the window; and New devices waiting (Not recognized excluded).
 Test alerts count nowhere. Settings shows them in `frontend/src/pages/Measures.tsx`.
 
+`discord` (`read_discord_measures`, PRD-0002 R56) is null while Discord is not connected.
+Its window starts at the later of 30 days ago and `connected_at`. It holds: alerts posted
+(each alert once, at its first posted row) with the median from `sent_at` to that post;
+alerts held (alerts with a row queued in an unreachable period, which are left out of
+posted) and the catch-ups; the longest unreachable period clipped to the window; and
+posted alerts handled in Discord, meaning a change with source `discord` and the alert's
+`alert_id`, or a Discord change to the same device after the post and before the device's
+next posted alert. Settings shows them as four tiles under "Discord, since …".
+
+# Daily summary
+
+`backend/app/discord/daily_summary.py` (PRD-0002 R42 to R46, R58). `tick` in
+`app/network/monitor.py` calls `write_due_summary` on every pass once the range is
+confirmed. The summary is due at `daily_summary_time` today in `TZ`. Once due, if no
+`network_daily_summaries` row exists for yesterday, it writes in that one transaction: the
+chat message (kind `daily_summary`, on time whatever Discord does), the `daily_summary`
+Activity entry, the summary row, and a `daily_summary` outbox row. The outbox row is held
+like an alert while a period is open, mentions per `discord_mentions.daily_summary`, and is
+silent in quiet hours. While `daily_summary_enabled` is off or Discord is not connected it
+writes nothing anywhere (PLAN-0002 Q6). The summary is posted even with `discord_alerts`
+off, because it has its own switch.
+
+- **Content** (`build`): the day is midnight to midnight in `TZ`. It covers watched devices
+  up now, down periods overlapping the day, devices first seen that day with their review
+  state, New devices waiting and the oldest one's wait, and merged No data time. A day with
+  no outage, no new device and no No data is the one-line `body` form; otherwise there are
+  five `fields`. The row keeps what it said, so a late post says the same.
+- **Review button**: a link button to `/review` while `waiting` > 0. Chat reads the same
+  count from `MessageRead.summary` (`SummaryCard.tsx`).
+- **Late and skipped** (R58): `unreachable.recover` marks the held row `caught_up`, keeps the
+  summary out of the catch-up, and queues a new row after it with the period's id. That id
+  is what makes the renderer add "Due at … Posted late" and what makes `settle_summary` set
+  `posted_late`. Writing the next summary first skips any summary row still `held`, recording
+  the summary as `skipped` with a note.
+- **Status**: `settle_summary` in `outbox.py` copies each post's outcome onto the summary
+  (`posted`, `posted_late`, or `skipped` with the note). Activity shows it as
+  `daily_summary` (`summary_outcomes` in `outcomes.py`).
+
 # Activity
 
 `backend/app/network/activity.py`: `GET network/activity?kind=&device=&limit=&offset=`
-(kinds `all`, `state`, `new`, `changes` — source web, chat or discord — and `monitor`; newest first,
+(kinds `all`, `state`, `new`, `changes` — source web, chat or discord — `monitor`, and
+`discord` — kinds `daily_summary` and `discord_unreachable`, or source discord; newest first,
 404 for an unknown device) returns each entry with its alert, the restart summary time, or
 `no_alert` saying why none was considered. Each alert carries `discord`
 (`app/discord/outcomes.py`, R53): the status of its first outbox row (`pending`, `posted`,
@@ -321,7 +360,9 @@ Test alerts count nowhere. Settings shows them in `frontend/src/pages/Measures.t
 `mentioned`, `reply`, `edited_at`, `note`; null when nothing was queued. `POST network/alerts/{id}/false-alarm` marks a sent
 alert (409 if it was not sent; marking twice keeps the first time) and writes an undoable
 `alert_false_alarm` entry with source `web` (PLAN-0002 Q5). Activity tags Discord changes
-"Changed from Discord". The UI is
+"Changed from Discord", summaries "Daily summary" and unreachable periods "Discord". A
+summary entry carries `daily_summary`: `pending`, `held`, `posted`, `posted_late` or
+`not_posted`, with `due_at`, `posted_at`, `silent`, `mentioned` and `note`. The UI is
 `frontend/src/pages/Activity.tsx` with `components/ActivityWhat.tsx` and `AlertCell.tsx`.
 Activity reads `?kind=` and `?device=` from the address, which chat's source links use.
 

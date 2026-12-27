@@ -21,6 +21,8 @@ DEFAULTS = {
     "discord_alerts": True,
     "discord_mentions": {"down": True, "new_devices": True, "up": False, "daily_summary": False},
     "discord_show_addresses": True,
+    "daily_summary_enabled": True,
+    "daily_summary_time": "08:00:00",
 }
 
 VALID_CHANGES = {
@@ -38,6 +40,8 @@ VALID_CHANGES = {
     "discord_alerts": False,
     "discord_mentions": {"down": False, "new_devices": True, "up": True, "daily_summary": True},
     "discord_show_addresses": False,
+    "daily_summary_enabled": False,
+    "daily_summary_time": "07:30:00",
 }
 
 INVALID_CHANGES = [
@@ -63,6 +67,9 @@ INVALID_CHANGES = [
     ("discord_mentions", {"down": "yes"}),
     ("discord_mentions", {"down": True, "everyone": True}),
     ("discord_show_addresses", None),
+    ("daily_summary_enabled", "yes"),
+    ("daily_summary_time", "8 in the morning"),
+    ("daily_summary_time", None),
     ("no_such_setting", 1),
 ]
 

@@ -20,6 +20,9 @@ export type NetworkSettings = {
   discord_alerts: boolean;
   discord_mentions: DiscordMentions;
   discord_show_addresses: boolean;
+  /** The daily summary of the day before (PRD-0002 R42, R46), at this time: "08:00:00". */
+  daily_summary_enabled: boolean;
+  daily_summary_time: string;
 };
 
 export type SettingsRead = {
@@ -38,6 +41,12 @@ function num(source: Record<string, unknown>, key: string): number {
 function bool(source: Record<string, unknown>, key: string): boolean {
   const value = source[key];
   if (typeof value !== "boolean") throw new Error(BAD);
+  return value;
+}
+
+function str(source: Record<string, unknown>, key: string): string {
+  const value = source[key];
+  if (typeof value !== "string") throw new Error(BAD);
   return value;
 }
 
@@ -83,6 +92,8 @@ export function parseSettings(body: unknown): SettingsRead {
     discord_alerts: bool(v, "discord_alerts"),
     discord_mentions: mentions(v.discord_mentions),
     discord_show_addresses: bool(v, "discord_show_addresses"),
+    daily_summary_enabled: bool(v, "daily_summary_enabled"),
+    daily_summary_time: str(v, "daily_summary_time"),
   };
   const changedAt: SettingsRead["changedAt"] = {};
   for (const key of Object.keys(values) as (keyof NetworkSettings)[]) {

@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: outpost data model
-description: Which tables does outpost have, what does each row mean, which invariants does the database enforce, and what does retention delete?
+description: Which tables does outpost have (including the Discord messages, unreachable periods and daily summaries), what does each row mean, which invariants does the database enforce, and what does retention delete?
 tags: [data-model, database]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -42,6 +42,19 @@ hold `false_alarm_at`, undoable), and `network_activity.alert_id`: the alert a c
 from (FK to `network_alerts`, set null on delete, indexed). Discord changes and false alarms set
 it; an Undo copies it from the entry it undid.
 
+`0014` (PLAN-0002 work order F, the daily summary):
+
+- `network_daily_summaries`: one row per day summarized (`day` `UNIQUE`). It holds `due_at`
+  (indexed), what it said (`title`; `body` for a quiet day; `fields` JSONB
+  `[[label, value], …]`; `text`, as chat shows it), `waiting` (New devices then, `CHECK >= 0`,
+  for the Review button), `status` (`pending`, `posted`, `posted_late`, `skipped`;
+  `CHECK`: posted or posted late exactly when `posted_at` is set), `note`, and
+  `chat_message_id` and `activity_id` (FKs, set null, indexed).
+- `network_discord_messages` gains kind `daily_summary` and `daily_summary_id` (FK, cascade,
+  indexed), with `CHECK ((kind = 'daily_summary') = (daily_summary_id IS NOT NULL))`.
+  A late summary's row carries `unreachable_period_id`.
+- `network_activity` and `chat_messages` gain the kind `daily_summary`.
+
 `0008` (work order F):
 
 - `network_alerts` kind `test` (Send test, R55). A test alert has no Activity entry:
@@ -61,9 +74,9 @@ than `retention_months`: `network_checks` by `started_at`, `network_activity` by
 they end, and a kept No data period keeps its Activity entry), `network_alerts` by
 `changed_at`, and `chat_messages` by `at`. Devices, addresses, IP history, settings and the
 Discord connection are never deleted by retention. `network_discord_messages` rows go with
-the alert, chat message or No data period they are about (cascade); `quiet_summary` and
-`catch_up` rows and unreachable periods are not yet deleted (PLAN-0002 work order F adds the
-Discord tables to retention).
+the alert, chat message, No data period or daily summary they are about (cascade), and the
+rest by `queued_at`. `network_daily_summaries` go by `due_at`, and unreachable periods by
+`ended_at`; an open one is kept.
 
 # How Chris's changes write these rows
 
@@ -100,4 +113,5 @@ Defaults and ranges are in `NetworkSettings` (`backend/app/network/settings.py`)
 (`{start, end}` or null), `chat_enabled` (true), `retention_months` (12),
 `discord_alerts` (true; nothing is posted until Discord is connected), `discord_mentions`
 (`{down: true, new_devices: true, up: false, daily_summary: false}`, sent whole),
-`discord_show_addresses` (true).
+`discord_show_addresses` (true), `daily_summary_enabled` (true), `daily_summary_time`
+(`08:00:00`, in `TZ`).

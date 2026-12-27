@@ -31,6 +31,7 @@ from app.chat.models import ChatMessage
 from app.chat.tools import TOOL_SCHEMAS, Context, Outcome, Source, run_tool, run_write
 from app.config import get_settings
 from app.discord.actions import change_words, latest_discord_changes
+from app.discord.models import DailySummary
 from app.network.alerts import local
 from app.network.models import Activity, Alert, Device
 from app.network.settings import read_settings
@@ -134,6 +135,15 @@ class AlertBrief(BaseModel):
     handled: HandledRead | None = None
 
 
+class SummaryBrief(BaseModel):
+    """The daily summary a message is (PRD-0002 R45)."""
+
+    # Its first words, which chat shows in bold: "Yesterday, Tuesday December 22".
+    title: str
+    # New devices waiting for review when it was written; the Review button shows while > 0.
+    waiting: int
+
+
 class MessageRead(BaseModel):
     id: UUID
     at: datetime
@@ -146,6 +156,7 @@ class MessageRead(BaseModel):
     changes: list[ChangeRead]
     matches: MatchesRead | None
     alert: AlertBrief | None
+    summary: SummaryBrief | None = None
 
 
 class MessageList(BaseModel):
@@ -203,6 +214,17 @@ def _reads(session: Session, messages: Sequence[ChatMessage]) -> list[MessageRea
             .where(Alert.id.in_(alert_ids))
         ):
             alerts[alert.id] = (alert, device_id)
+    summary_ids = [m.id for m in messages if m.kind == "daily_summary"]
+    summaries = (
+        {
+            s.chat_message_id: SummaryBrief(title=s.title, waiting=s.waiting)
+            for s in session.scalars(
+                select(DailySummary).where(DailySummary.chat_message_id.in_(summary_ids))
+            )
+        }
+        if summary_ids
+        else {}
+    )
     handled = latest_discord_changes(session, list(alerts))
     handled_undo = undo_states(session, list(handled.values()))
     change_ids = {UUID(change["activity_id"]) for m in messages for change in (m.changes or [])}
@@ -269,6 +291,7 @@ def _reads(session: Session, messages: Sequence[ChatMessage]) -> list[MessageRea
                     if found is not None
                     else None
                 ),
+                summary=summaries.get(message.id),
             )
         )
     return reads

@@ -67,6 +67,7 @@ class Choices:
 class Field:
     name: str
     value: str
+    inline: bool = True
 
 
 @dataclass(frozen=True)
@@ -125,14 +126,16 @@ def _message(
     fields: Sequence[Field] = (),
     note: str | None = None,
     actions: Actions = NO_ACTIONS,
+    links: Sequence[tuple[str, str]] = (),
 ) -> Payload:
+    """`links` are (label, path in Outpost) link buttons placed before Open in Outpost."""
     scrub = (lambda text: text) if choices.show_addresses else hide_addresses
     embed: dict[str, object] = {"title": scrub(actions.title or title), "color": color}
     if description:
         embed["description"] = scrub(description)
     if fields:
         embed["fields"] = [
-            {"name": f.name, "value": scrub(f.value), "inline": True} for f in fields
+            {"name": f.name, "value": scrub(f.value), "inline": f.inline} for f in fields
         ]
     footer = "\n".join([note, *actions.lines] if note else actions.lines)
     if footer:
@@ -145,6 +148,10 @@ def _message(
             "custom_id": b.custom_id,
         }
         for b in actions.buttons
+    ]
+    buttons += [
+        {"type": BUTTON, "style": LINK_BUTTON, "label": label, "url": f"{choices.web_url}{path}"}
+        for label, path in links
     ]
     payload: Payload = {
         "content": f"<@{choices.mention}>" if choices.mention else "",
@@ -346,6 +353,40 @@ def catch_up(
         description="\n".join(head + listed),
         color=GREY,
         link="/activity",
+    )
+
+
+def review_label(waiting: int) -> str:
+    return "Review 1 device" if waiting == 1 else f"Review {waiting} devices"
+
+
+def daily_summary(
+    choices: Choices,
+    *,
+    title: str,
+    body: str | None,
+    fields: Sequence[tuple[str, str]],
+    waiting: int,
+    late_from: datetime | None,
+    now: datetime,
+) -> Payload:
+    """The summary of the day before (R42 to R45): one line after a quiet day, else one field
+    per part. A Review button while New devices wait. `late_from` is when it was due, for a
+    summary held while Discord could not be reached (R58)."""
+    note = None
+    if late_from is not None:
+        note = (
+            f"Due at {clock_on(late_from, now)}. Posted late: Outpost could not reach Discord then."
+        )
+    return _message(
+        choices,
+        title=title,
+        description=body,
+        fields=[Field(name, value, inline=False) for name, value in fields],
+        note=note,
+        color=GREY,
+        link="/",
+        links=[(review_label(waiting), "/review")] if waiting else (),
     )
 
 

@@ -34,6 +34,8 @@ type Form = {
   mentionUp: boolean;
   mentionDailySummary: boolean;
   discordShowAddresses: boolean;
+  dailySummaryEnabled: boolean;
+  dailySummaryTime: string;
 };
 
 /** The Discord channel's name once Discord is connected; null while it is not. */
@@ -60,6 +62,8 @@ function toForm(values: NetworkSettings): Form {
     mentionUp: values.discord_mentions.up,
     mentionDailySummary: values.discord_mentions.daily_summary,
     discordShowAddresses: values.discord_show_addresses,
+    dailySummaryEnabled: values.daily_summary_enabled,
+    dailySummaryTime: values.daily_summary_time.slice(0, 5),
   };
 }
 
@@ -90,6 +94,9 @@ function toUpdate(form: Form): SettingsUpdate {
       daily_summary: form.mentionDailySummary,
     },
     discord_show_addresses: form.discordShowAddresses,
+    daily_summary_enabled: form.dailySummaryEnabled,
+    // The time input gives 08:00; the API reads and writes 08:00:00.
+    daily_summary_time: /^\d{2}:\d{2}$/.test(form.dailySummaryTime) ? `${form.dailySummaryTime}:00` : form.dailySummaryTime,
   };
 }
 
@@ -370,6 +377,25 @@ export function Settings() {
                 The daily summary
               </label>
               <span className="small muted">A mention notifies your phone even if you set the channel to mentions only.</span>
+            </div>
+            <div className="field">
+              <span className="label">Daily summary</span>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={form.dailySummaryEnabled}
+                  onChange={(e) => set("dailySummaryEnabled", e.target.checked)}
+                />
+                Post a summary of the day before
+              </label>
+              <input
+                type="time"
+                aria-label="Summary time"
+                value={form.dailySummaryTime}
+                disabled={!form.dailySummaryEnabled}
+                onChange={(e) => set("dailySummaryTime", e.target.value)}
+              />
+              <span className="small muted">Posted on quiet days too. It also appears in chat here.</span>
             </div>
             <div className="field">
               <span className="label">Addresses</span>

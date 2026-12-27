@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
-from app.discord.models import DiscordMessage
+from app.discord.models import DailySummary, DiscordMessage
 
 type DiscordStatus = Literal["pending", "posted", "held", "caught_up", "not_posted"]
 
@@ -65,5 +65,53 @@ def discord_outcomes(session: Session, alert_ids: Iterable[UUID]) -> dict[UUID, 
             reply=row.reply_to_id is not None,
             edited_at=row.edited_at,
             note=row.note,
+        )
+    return outcomes
+
+
+type SummaryStatus = Literal["pending", "held", "posted", "posted_late", "not_posted"]
+
+
+class SummaryOutcome(BaseModel):
+    """What became of a daily summary in Discord, as its Activity entry states it (R54, R58)."""
+
+    status: SummaryStatus
+    due_at: datetime
+    posted_at: datetime | None
+    silent: bool
+    mentioned: bool
+    note: str | None
+
+
+def summary_outcomes(session: Session, activity_ids: Iterable[UUID]) -> dict[UUID, SummaryOutcome]:
+    """Each daily summary's outcome, keyed by its Activity entry. While it waits, the latest
+    message queued for it says whether it is held for Discord."""
+    ids = list(activity_ids)
+    if not ids:
+        return {}
+    outcomes: dict[UUID, SummaryOutcome] = {}
+    for summary in session.scalars(select(DailySummary).where(DailySummary.activity_id.in_(ids))):
+        row = session.scalar(
+            select(DiscordMessage)
+            .where(DiscordMessage.daily_summary_id == summary.id)
+            .order_by(DiscordMessage.id.desc())
+            .limit(1)
+        )
+        status: SummaryStatus
+        if summary.status == "skipped":
+            status = "not_posted"
+        elif summary.status == "pending":
+            status = "held" if row is not None and row.status == "held" else "pending"
+        else:
+            status = "posted" if summary.status == "posted" else "posted_late"
+        if summary.activity_id is None:
+            continue
+        outcomes[summary.activity_id] = SummaryOutcome(
+            status=status,
+            due_at=summary.due_at,
+            posted_at=summary.posted_at,
+            silent=row.silent if row is not None else False,
+            mentioned=row.mentioned if row is not None else False,
+            note=summary.note,
         )
     return outcomes

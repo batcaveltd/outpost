@@ -35,6 +35,42 @@ it("shows the history with the Down alert's actions as a full page", async () =>
   expect(screen.getByRole("main", { name: "Chat" })).toBeTruthy();
 });
 
+const SUMMARY_TEXT =
+  "Yesterday, Tuesday December 22. 13 of 13 watched devices are up now. 1 outage: Office printer, " +
+  "6:49 PM to 9:26 PM, 2 hours 37 minutes. 2 devices are waiting for review; the oldest has waited 4 days.";
+
+it("shows the daily summary with its Review button while new devices wait", async () => {
+  stubFetch(
+    history([
+      message({
+        kind: "daily_summary",
+        text: SUMMARY_TEXT,
+        summary: { title: "Yesterday, Tuesday December 22", waiting: 2 },
+      }),
+    ]),
+  );
+  renderPage();
+
+  const review = await screen.findByRole("link", { name: "Review 2 devices" });
+  expect(review.getAttribute("href")).toBe("/review");
+  const title = screen.getByText("Yesterday, Tuesday December 22");
+  expect(title.tagName).toBe("B");
+  expect(title.parentElement?.textContent).toBe(`${SUMMARY_TEXT}Review 2 devices`);
+});
+
+it("shows a summary with no Review button when no new device waits", async () => {
+  const text = "Yesterday, Thursday December 17: all quiet. 12 of 12 watched devices are up now.";
+  stubFetch(
+    history([
+      message({ kind: "daily_summary", text, summary: { title: "Yesterday, Thursday December 17: all quiet.", waiting: 0 } }),
+    ]),
+  );
+  renderPage();
+
+  expect(await screen.findByText("Yesterday, Thursday December 17: all quiet.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /^Review/ })).toBeNull();
+});
+
 it("sends a question and shows the answer with the records it came from", async () => {
   let messages: unknown[] = [DOWN];
   const fetchMock = stubFetch((url, init) => {
