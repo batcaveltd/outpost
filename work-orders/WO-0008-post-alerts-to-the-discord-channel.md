@@ -2,7 +2,7 @@
 type: Work Order
 id: WO-0008
 title: Post alerts to the Discord channel
-status: planned
+status: built
 branch: wo/0008-post-alerts-to-the-discord-channel
 kind: feature
 prd: PRD-0002
