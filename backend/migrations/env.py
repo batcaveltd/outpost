@@ -3,6 +3,7 @@ from sqlalchemy import create_engine
 
 import app.auth.models  # noqa: F401  (registers tables on Base.metadata)
 import app.chat.models  # noqa: F401
+import app.discord.models  # noqa: F401
 import app.network.models  # noqa: F401
 import app.network.settings  # noqa: F401
 from app.config import get_settings

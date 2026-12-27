@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-12-27
+* **WO-0007**: Added the Discord connection to [architecture](architecture.md) and migration `0009` (`network_discord_connection`) to [data model](data-model.md). Added the playbook [Connecting Discord](playbooks/connecting-discord.md).
+
 ## 2026-12-24
 * Added the second scan of missed devices to [architecture](architecture.md) and the learning [A full sweep misses healthy devices](learnings/a-full-sweep-misses-healthy-devices.md).
 

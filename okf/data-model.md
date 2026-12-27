@@ -26,6 +26,8 @@ All instants are `timestamptz`; keys are `uuid` unless noted. Network tables car
 | `network_alerts` | `0006`, `0008` | An alert considered for one Activity entry: `kind` (`down`, `up`, `new_device`, `rejoin`, `repeated`; `0008` adds `test`), `text`, `changed_at` (scan start), `sent_at` or `reason_not_sent`, `channel_posted_at` or `channel_note`, `combined_count`, `false_alarm_at` | `activity_id` `UNIQUE`, FK cascade; `CHECK`s: exactly one of `sent_at` and `reason_not_sent`; posted and false alarm only if sent; `combined_count` (≥ 2) set exactly for `repeated` |
 | `chat_messages` | `0006`, `0007` | A message in chat: `at`, `author` (`outpost`, `chris`), `kind` (`alert`, `summary`; `0007` adds `first_scan`, `question`, `answer`), `text`, `sources` (JSONB list of `{kind, label, link, ids}`: the records an answer came from), `changes` (JSONB list of `{activity_id, device_id, device_name, values: [{field, before, after}]}`), `matches` (`0007`, JSONB: `{query, tool, arguments, devices, picked}` for a request that matched several devices), `alert_id`, `activity_id` (the `no_data` entry a restart summary is about) | `CHECK` on author and kind; FKs set null when the alert or entry is deleted; `alert_id` `UNIQUE`. An answer's `at` is 1 ms after its question's, so the two sort in order |
 
+| `network_discord_connection` | `0009` | The one Discord connection (PRD-0002 R1 to R3): `bot_token` (the connection secret, plain text, never returned or logged), `token_saved_at`, `server_id`/`server_name`, `channel_id`/`channel_name`, `web_url` (the browser origin for Open in Outpost links), `account_id`/`account_name` (the linked account), `link_code` (the one-time code waiting to be posted), `connected_at`, `last_delivered_at`. No row means not connected; Disconnect deletes it | Single row (`singleton` unique and `CHECK`). `CHECK`s: each id with its name; a channel only with a server and a `web_url`; an account only with a channel, and `connected_at` set exactly when an account is linked |
+
 `0007` also adds `network_activity.undoes_id`: the change an Undo reversed (FK to
 `network_activity`, set null on delete, indexed, `CHECK undoes_id <> id`).
 
@@ -46,8 +48,8 @@ All instants are `timestamptz`; keys are `uuid` unless noted. Network tables car
 than `retention_months`: `network_checks` by `started_at`, `network_activity` by `at`
 (cascading its alerts), state and No data periods by `ended_at` (open ones are kept until
 they end, and a kept No data period keeps its Activity entry), `network_alerts` by
-`changed_at`, and `chat_messages` by `at`. Devices, addresses, IP history and settings are
-never deleted by retention.
+`changed_at`, and `chat_messages` by `at`. Devices, addresses, IP history, settings and the
+Discord connection are never deleted by retention.
 
 # How Chris's changes write these rows
 

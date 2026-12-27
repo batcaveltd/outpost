@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: outpost architecture
-description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, and how do chat answers, chat changes and Undo work?
+description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, how do chat answers, chat changes and Undo work, and how is Discord connected from Settings?
 tags: [architecture, overview]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -58,6 +58,30 @@ needs the current password and ends every other session.
 live in the `NetworkSettings` model in `backend/app/network/settings.py`; a value is stored
 only once it changes, with `changed_at`. A PUT carries any subset; one invalid value fails
 the whole request with 422.
+
+# Discord connection
+
+`backend/app/discord/` (PLAN-0002 work order A). Outpost connects to Discord as a bot the
+owner creates; the bot token is the connection secret. All traffic is outbound REST through
+`DiscordClient` (`client.py`): `HttpDiscordClient` calls `https://discord.com/api/v10` with
+the token in the `Authorization` header only, and `FakeDiscordClient` (`DISCORD_CLIENT=fake`,
+set in `compose.yaml`) answers as server Home, channel network and account chris with the
+secret `outpost-dev`. The dev seed connects the fake when no connection row exists.
+
+`connection.py` holds the steps behind `/api/v1/network/discord` (`routes.py`):
+
+| Route | Does |
+|---|---|
+| `GET discord` | The card's state (`DiscordState`), never the token |
+| `PUT discord/secret` | Checks the token with Discord, stores it, returns the bot's servers. 422 when Discord rejects it, 502 when it does not answer. Replacing keeps the channel and account while the bot is still in that server |
+| `GET discord/servers/{id}/channels` | Text channels for step 2. 409 with no secret, 404 for a server the bot is not in |
+| `PUT discord/connection` | Server, channel and the browser's origin (`web_url`); issues a new `link_code`. 422 when they do not belong together. A new server drops the linked account |
+| `POST discord/link` | Links the author of a recent channel message holding the code (bots ignored). 409 when none does |
+| `DELETE discord` | Deletes the row (R6) |
+
+A token rejected later answers 409 ("Replace it"). The UI is `DiscordCard` on Settings,
+outside the settings form: three steps while not connected (one server and one channel are
+picked for you), then Change, Replace and Disconnect.
 
 # Monitor
 
