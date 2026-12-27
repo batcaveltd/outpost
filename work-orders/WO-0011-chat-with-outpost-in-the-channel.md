@@ -2,7 +2,7 @@
 type: Work Order
 id: WO-0011
 title: Chat with Outpost in the channel
-status: in_review
+status: proven
 branch: wo/0011-chat-with-outpost-in-the-channel
 kind: feature
 prd: PRD-0002
