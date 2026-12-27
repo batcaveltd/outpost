@@ -5,6 +5,8 @@ heartbeat, wait while the range is unconfirmed (R1), and run a check once per ch
 interval (R7). A heartbeat gap longer than two check intervals is recorded as one No data
 period (R20). Once a day it deletes history older than the retention setting (R61); the
 summary of alerts held for quiet hours is posted by the first check after they end (R54).
+Once the daily summary's time has passed it writes the summary of the day before
+(`app.discord.daily_summary`, PRD-0002 R42).
 The compose health check reads a heartbeat file with `--healthcheck`.
 """
 
@@ -23,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import engine
+from app.discord.daily_summary import write_due_summary
 from app.network.checks import (
     close_no_data,
     monitor_state,
@@ -110,6 +113,7 @@ def tick(session: Session, scanner: Scanner, clock: Clock) -> TickResult:
     settings = read_settings(session).values
     if settings.network_range is None:
         return "waiting"
+    write_due_summary(session, now)
     state = monitor_state(session)
     interval = timedelta(seconds=settings.check_interval_seconds)
     if state.last_check_started_at is not None and now - state.last_check_started_at < interval:

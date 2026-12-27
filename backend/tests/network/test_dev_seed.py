@@ -36,11 +36,12 @@ def test_the_dev_seed_adds_activity_with_a_sent_down_alert_and_a_web_change_once
     assert alert.sent_at is not None
     sources = db.scalars(select(Activity.source).where(Activity.source == "web")).all()
     assert sources == ["web"]
-    # The alert and the restart summary; the question and answer from Discord are seeded too.
-    assert (
-        db.scalar(select(func.count()).select_from(ChatMessage).where(ChatMessage.origin == "web"))
-        == 2
-    )
+    # The alert, the restart summary and the daily summary; the question and answer from
+    # Discord are seeded too.
+    kinds = db.scalars(
+        select(ChatMessage.kind).where(ChatMessage.origin == "web").order_by(ChatMessage.kind)
+    ).all()
+    assert kinds == ["alert", "daily_summary", "summary"]
 
 
 def test_the_dev_seed_connects_the_fake_discord_once(db):
@@ -95,6 +96,20 @@ def test_the_dev_seed_adds_a_question_and_answer_from_discord_once(db):
     assert [(m.author, m.kind) for m in asked] == [("chris", "question"), ("outpost", "answer")]
     [row] = db.scalars(select(DiscordMessage).where(DiscordMessage.kind == "chat_reply")).all()
     assert (row.chat_message_id, row.status) == (asked[1].id, "posted")
+
+
+def test_the_dev_seed_posts_the_latest_daily_summary_once(db):
+    from app.discord.models import DailySummary
+
+    # Midnight UTC is before 8:00 AM, so the latest summary due was yesterday's.
+    now = datetime(2026, 12, 23, tzinfo=UTC)
+    seed(db, now)
+    assert seed(db, now) is False
+
+    [summary] = db.scalars(select(DailySummary)).all()
+    assert (summary.day.isoformat(), summary.status) == ("2026-12-21", "posted")
+    assert summary.due_at == datetime(2026, 12, 22, 8, 0, tzinfo=UTC)
+    assert summary.chat_message_id is not None and summary.activity_id is not None
 
 
 def test_the_dev_seed_leaves_discord_alone_with_the_real_client(db):

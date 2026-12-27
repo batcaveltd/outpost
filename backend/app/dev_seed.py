@@ -4,7 +4,8 @@ Idempotent: running it again changes nothing. `outpost-dev` is a dev fixture, no
 It sets the dev password, confirms the mock range, adds the mock devices that are kept
 or marked Not recognized, and adds Activity history with an alert and a restart summary
 (written while no web or chat change exists), and connects the fake Discord when no
-connection exists, with the printer's alert posted and muted from its Discord button. The
+connection exists, with the printer's alert posted and muted from its Discord button, and
+the latest daily summary posted. The
 two New devices in `dev/fake_network.json` are left for the monitor's fake scanner to find,
 as it would on a real network.
 """
@@ -24,7 +25,8 @@ from app.chat.models import ChatMessage
 from app.config import get_settings
 from app.db import engine
 from app.discord.client import FakeDiscordClient
-from app.discord.models import DiscordConnection, DiscordMessage
+from app.discord.daily_summary import build, day_words, due
+from app.discord.models import DailySummary, DiscordConnection, DiscordMessage
 from app.network.alerts import clock
 from app.network.checks import monitor_state
 from app.network.devices import mute_device
@@ -47,6 +49,7 @@ DEV_WEB_URL = "http://localhost:5176"
 # The Discord id of the seeded posted message; the fake client's own ids are nanosecond times.
 SEEDED_MESSAGE_ID = "900000000000000001"
 SEEDED_CHAT_MESSAGE_ID = "900000000000000002"
+SEEDED_SUMMARY_MESSAGE_ID = "900000000000000003"
 
 
 @dataclass(frozen=True)
@@ -178,8 +181,55 @@ def seed(session: Session, now: datetime, discord: bool = True) -> bool:
         wrote = _seed_discord_change(session) or wrote
     if discord and not session.scalar(select(exists().where(ChatMessage.origin == "discord"))):
         wrote = _seed_discord_chat(session, now) or wrote
+    if discord and not session.scalar(select(exists().where(DailySummary.id.is_not(None)))):
+        wrote = _seed_daily_summary(session, now) or wrote
     session.flush()
     return wrote
+
+
+def _seed_daily_summary(session: Session, now: datetime) -> bool:
+    """The latest daily summary that was due, as written and posted on time, so chat shows
+    it with its Review button and Activity's Discord filter lists it (mocks 06, 07)."""
+    session.flush()
+    if session.scalar(select(DiscordConnection)) is None:
+        return False
+    day, due_at = due(now, read_settings(session).values.daily_summary_time)
+    if now < due_at:
+        day, due_at = day - timedelta(days=1), due_at - timedelta(days=1)
+    built = build(session, day, due_at)
+    message = ChatMessage(at=due_at, author="outpost", kind="daily_summary", text=built.text)
+    entry = Activity(
+        at=due_at, kind="daily_summary", detail=f"Summary for {day_words(day)}.", source="monitor"
+    )
+    session.add_all([message, entry])
+    session.flush()
+    posted_at = due_at + timedelta(seconds=2)
+    summary = DailySummary(
+        day=day,
+        due_at=due_at,
+        title=built.title,
+        body=built.body,
+        fields=[list(field) for field in built.fields],
+        text=built.text,
+        waiting=built.waiting,
+        status="posted",
+        posted_at=posted_at,
+        chat_message_id=message.id,
+        activity_id=entry.id,
+    )
+    session.add(summary)
+    session.flush()
+    session.add(
+        DiscordMessage(
+            kind="daily_summary",
+            daily_summary_id=summary.id,
+            status="posted",
+            discord_message_id=SEEDED_SUMMARY_MESSAGE_ID,
+            queued_at=due_at,
+            posted_at=posted_at,
+        )
+    )
+    return True
 
 
 def _seed_discord_chat(session: Session, now: datetime) -> bool:

@@ -48,6 +48,8 @@ ACTIVITY_KINDS = (
     "discord_unreachable",
     # An alert marked a false alarm, undoable like a change (PRD-0002 R55), migration 0012.
     "alert_false_alarm",
+    # The daily summary was written (PRD-0002 R54), migration 0014.
+    "daily_summary",
 )
 # `test` is Send test (R55), migration 0008; it belongs to no Activity entry.
 ALERT_KINDS = ("down", "up", "new_device", "rejoin", "repeated", "test")

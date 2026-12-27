@@ -1,6 +1,7 @@
 """Retention (R61, Q16): history older than the "Keep history for" setting is deleted.
 
-History is checks, Activity, state periods, No data periods, alerts and chat messages. A
+History is checks, Activity, state periods, No data periods, alerts, chat messages, and
+Discord's messages, daily summaries and unreachable periods (PRD-0002). A
 state or No data period still open at the cutoff is kept until it ends, and so is the
 Activity entry of a No data period that is kept. Devices, addresses, IP history and settings
 are not history and are never deleted here. The monitor runs this once a day.
@@ -15,6 +16,7 @@ from sqlalchemy import CursorResult, Delete, delete, or_, select
 from sqlalchemy.orm import Session
 
 from app.chat.models import ChatMessage
+from app.discord.models import DailySummary, DiscordMessage, DiscordUnreachablePeriod
 from app.network.checks import monitor_state
 from app.network.models import Activity, Alert, Check, NoDataPeriod, StatePeriod
 from app.network.settings import read_settings
@@ -31,6 +33,9 @@ class RetentionResult:
     no_data_periods: int
     alerts: int
     chat_messages: int
+    discord_messages: int
+    daily_summaries: int
+    unreachable_periods: int
 
 
 def months_before(at: datetime, months: int) -> datetime:
@@ -51,6 +56,19 @@ def delete_old_history(session: Session, now: datetime) -> RetentionResult:
     cutoff = months_before(now, months)
     session.flush()
 
+    # Discord's history (PRD-0002). A message row goes with what it was about, through its
+    # foreign keys; these delete the rest by age.
+    discord_messages = _run(
+        session, delete(DiscordMessage).where(DiscordMessage.queued_at < cutoff)
+    )
+    daily_summaries = _run(session, delete(DailySummary).where(DailySummary.due_at < cutoff))
+    unreachable_periods = _run(
+        session,
+        delete(DiscordUnreachablePeriod).where(
+            DiscordUnreachablePeriod.ended_at.is_not(None),
+            DiscordUnreachablePeriod.ended_at < cutoff,
+        ),
+    )
     chat_messages = _run(session, delete(ChatMessage).where(ChatMessage.at < cutoff))
     alerts = _run(session, delete(Alert).where(Alert.changed_at < cutoff))
     # A No data period that is kept keeps its Activity entry.
@@ -87,6 +105,9 @@ def delete_old_history(session: Session, now: datetime) -> RetentionResult:
         no_data_periods=no_data_periods,
         alerts=alerts,
         chat_messages=chat_messages,
+        discord_messages=discord_messages,
+        daily_summaries=daily_summaries,
+        unreachable_periods=unreachable_periods,
     )
 
 

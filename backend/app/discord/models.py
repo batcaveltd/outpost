@@ -1,17 +1,20 @@
 """The Discord module's records. Migration `0009` creates `network_discord_connection`, `0010`
 `network_discord_messages` and `0011` `network_discord_unreachable_periods`; `0013` adds the
-chat kinds. The invariants below are mirrored there."""
+chat kinds; `0014` adds `network_daily_summaries`. The invariants below are mirrored there."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Identity,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -20,6 +23,7 @@ from sqlalchemy import (
     text,
     true,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -29,7 +33,7 @@ from app.db import Base
 # without a notification during quiet hours (R16); `catch_up` lists the messages held while
 # Discord could not be reached (R48); `chat_reply` the answer (a chat message) to a question
 # asked in the channel (R32); `chat_notice` a fixed reply kept only in `body`: chat is off or
-# the model did not answer (R40, R41).
+# the model did not answer (R40, R41); `daily_summary` the summary of the day before (R42).
 MESSAGE_KINDS = (
     "alert",
     "test",
@@ -39,10 +43,14 @@ MESSAGE_KINDS = (
     "catch_up",
     "chat_reply",
     "chat_notice",
+    "daily_summary",
 )
 # Rows that answer the owner in the channel. They are posted whatever the alerts switch says
 # and are not held while Discord cannot be reached.
 CHAT_KINDS = ("chat_reply", "chat_notice")
+# What a daily summary became in Discord (R54, R58): `posted_late` after Discord could not
+# be reached at its time; `skipped` when the next one was due first, or Discord refused it.
+SUMMARY_STATUSES = ("pending", "posted", "posted_late", "skipped")
 # `held`: queued while Discord could not be reached; `caught_up`: listed in the catch-up.
 MESSAGE_STATUSES = ("pending", "posted", "held", "caught_up", "failed", "skipped")
 
@@ -134,6 +142,10 @@ class DiscordMessage(Base):
             name="network_discord_messages_no_data_period",
         ),
         CheckConstraint(
+            "(kind = 'daily_summary') = (daily_summary_id IS NOT NULL)",
+            name="network_discord_messages_daily_summary",
+        ),
+        CheckConstraint(
             "(status = 'posted') = (posted_at IS NOT NULL)", name="network_discord_messages_posted"
         ),
         CheckConstraint(
@@ -169,6 +181,14 @@ class DiscordMessage(Base):
     )
     no_data_period_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("network_no_data_periods.id", ondelete="CASCADE"), index=True
+    )
+    daily_summary_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "network_daily_summaries.id",
+            ondelete="CASCADE",
+            name="network_discord_messages_daily_summary_id_fkey",
+        ),
+        index=True,
     )
     # The message this one replies to in the channel (work order C).
     reply_to_id: Mapped[int | None] = mapped_column(
@@ -231,3 +251,61 @@ class DiscordUnreachablePeriod(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DailySummary(Base):
+    """The summary of one day, midnight to midnight in the home's time zone (R42 to R46, R58).
+
+    The monitor writes it at the time in Settings, with its chat message and its Activity
+    entry, while the summary is on and Discord is connected. What it says is kept as written:
+    a summary posted late still says what it said when it was due.
+    """
+
+    __tablename__ = "network_daily_summaries"
+    __table_args__ = (
+        UniqueConstraint("day", name="network_daily_summaries_day_key"),
+        CheckConstraint(_in("status", SUMMARY_STATUSES), name="network_daily_summaries_status"),
+        CheckConstraint(
+            "(status IN ('posted', 'posted_late')) = (posted_at IS NOT NULL)",
+            name="network_daily_summaries_posted",
+        ),
+        CheckConstraint("waiting >= 0", name="network_daily_summaries_waiting"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # The day it covers.
+    day: Mapped[date] = mapped_column(Date)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    title: Mapped[str] = mapped_column(Text)
+    # The one line after a quiet day (R44); null when `fields` say what happened.
+    body: Mapped[str | None] = mapped_column(Text)
+    # [[label, value], ...]: Watched devices, Outages, New devices, Waiting for review, Monitor.
+    fields: Mapped[list[Any]] = mapped_column(JSONB)
+    # What chat in Outpost shows.
+    text: Mapped[str] = mapped_column(Text)
+    # New devices waiting for review when it was written: the Review button (R45).
+    waiting: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16))
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Why it was not posted.
+    note: Mapped[str | None] = mapped_column(Text)
+    chat_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "chat_messages.id",
+            ondelete="SET NULL",
+            name="network_daily_summaries_chat_message_id_fkey",
+        ),
+        index=True,
+    )
+    activity_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "network_activity.id",
+            ondelete="SET NULL",
+            name="network_daily_summaries_activity_id_fkey",
+        ),
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

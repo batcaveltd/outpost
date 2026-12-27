@@ -18,7 +18,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db import Base
 
 AUTHORS = ("outpost", "chris")
-MESSAGE_KINDS = ("alert", "summary", "first_scan", "question", "answer")
+# `daily_summary`: the summary of the day before (PRD-0002 R45), migration 0014.
+MESSAGE_KINDS = ("alert", "summary", "first_scan", "question", "answer", "daily_summary")
 # Where a question or answer was asked: chat in Outpost, or the Discord channel (PRD-0002 R38).
 ORIGINS = ("web", "discord")
 
@@ -28,7 +29,7 @@ class ChatMessage(Base):
     __table_args__ = (
         CheckConstraint("author IN ('outpost', 'chris')", name="chat_messages_author"),
         CheckConstraint(
-            "kind IN ('alert', 'summary', 'first_scan', 'question', 'answer')",
+            "kind IN ('alert', 'summary', 'first_scan', 'question', 'answer', 'daily_summary')",
             name="chat_messages_kind",
         ),
         CheckConstraint("origin IN ('web', 'discord')", name="chat_messages_origin"),

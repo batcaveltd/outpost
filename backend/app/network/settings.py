@@ -95,6 +95,9 @@ class NetworkSettings(BaseModel):
     discord_alerts: StrictBool = True
     discord_mentions: DiscordMentions = Field(default_factory=DiscordMentions)
     discord_show_addresses: StrictBool = True
+    # The daily summary of the day before (work order F, R42, R46), at this time in `TZ`.
+    daily_summary_enabled: StrictBool = True
+    daily_summary_time: time = time(8, 0)
 
     @field_validator("network_range")
     @classmethod

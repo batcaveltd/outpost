@@ -40,6 +40,7 @@ from app.discord.client import (
 )
 from app.discord.models import (
     CHAT_KINDS,
+    DailySummary,
     DiscordConnection,
     DiscordMessage,
     DiscordUnreachablePeriod,
@@ -432,6 +433,20 @@ def render_row(
         return _render_catch_up(session, choices, settings, row, now)
     if row.kind == "chat_notice":
         return render.chat_notice(row.body or "")
+    if row.kind == "daily_summary":
+        summary = session.get(DailySummary, row.daily_summary_id) if row.daily_summary_id else None
+        if summary is None:
+            raise Gone
+        return render.daily_summary(
+            choices,
+            title=summary.title,
+            body=summary.body,
+            fields=[(str(name), str(value)) for name, value in summary.fields],
+            waiting=summary.waiting,
+            # Queued again after Discord could be reached again (R58).
+            late_from=summary.due_at if row.unreachable_period_id is not None else None,
+            now=now,
+        )
     if row.kind == "chat_reply":
         # Imported here: the chat service imports the monitor's checks, which import this.
         from app.discord.channel_chat import AnswerGone, render_reply
@@ -526,13 +541,31 @@ def deliver_next(session: Session, client: DiscordClient, now: datetime) -> bool
     connection = connected(session)
     if connection is None:
         row.status, row.note = "skipped", NOT_CONNECTED
-    elif not settings.discord_alerts and row.kind not in CHAT_KINDS:
-        # The switch is for alerts; a chat answer is still posted.
+    elif not settings.discord_alerts and row.kind not in (*CHAT_KINDS, "daily_summary"):
+        # The switch is for alerts; a chat answer and the daily summary, which has its own
+        # switch (R46), are still posted.
         row.status, row.note = "skipped", SWITCHED_OFF
     else:
         post_row(session, client, row, connection, settings, now)
+    settle_summary(session, row)
     session.flush()
     return True
+
+
+def settle_summary(session: Session, row: DiscordMessage) -> None:
+    """Record on a daily summary what became of its message (R54, R58): posted, posted late
+    after Discord could not be reached, or not posted with the reason."""
+    if row.kind != "daily_summary" or row.daily_summary_id is None:
+        return
+    summary = session.get(DailySummary, row.daily_summary_id)
+    if summary is None:
+        return
+    if row.status == "posted":
+        summary.status = "posted_late" if row.unreachable_period_id is not None else "posted"
+        summary.posted_at, summary.note = row.posted_at, None
+    elif row.status in ("failed", "skipped"):
+        summary.status, summary.note = "skipped", row.note
+    session.flush()
 
 
 def edit_next(session: Session, client: DiscordClient, now: datetime) -> bool:

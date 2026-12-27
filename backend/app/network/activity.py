@@ -6,18 +6,23 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.chat.models import ChatMessage
-from app.discord.outcomes import DiscordOutcome, discord_outcomes
+from app.discord.outcomes import (
+    DiscordOutcome,
+    SummaryOutcome,
+    discord_outcomes,
+    summary_outcomes,
+)
 from app.network.checks import display_name
 from app.network.devices import Source, get_device, record_change
 from app.network.models import Activity, Alert, Device
 from app.network.undo import UndoState, undo_states
 from app.network.words import clock_on
 
-type ActivityFilter = Literal["all", "state", "new", "changes", "monitor"]
+type ActivityFilter = Literal["all", "state", "new", "changes", "monitor", "discord"]
 
 PAGE_MAX = 200
 
@@ -28,6 +33,12 @@ _FILTERS: dict[str, ColumnElement[bool]] = {
     # Changes Chris made, from the web, chat or Discord (R57, PRD-0002 R52).
     "changes": Activity.source.in_(("web", "chat", "discord")),
     "monitor": Activity.kind.in_(("no_data", "ip_changed")),
+    # Daily summaries, times Discord could not be reached, and changes made from Discord
+    # (PRD-0002 R54).
+    "discord": or_(
+        Activity.kind.in_(("daily_summary", "discord_unreachable")),
+        Activity.source == "discord",
+    ),
 }
 
 
@@ -74,6 +85,8 @@ class ActivityEntry(BaseModel):
     no_alert: str | None
     # For a change Chris made: whether Undo is offered, or why not (R65). Null otherwise.
     undo: UndoState | None
+    # For a daily summary: what became of it in Discord (PRD-0002 R54, R58). Null otherwise.
+    daily_summary: SummaryOutcome | None = None
 
 
 class ActivityPage(BaseModel):
@@ -147,6 +160,7 @@ def list_activity(
         )
     }
     undo = undo_states(session, [entry for entry, _ in rows])
+    daily = summary_outcomes(session, (e.id for e, _ in rows if e.kind == "daily_summary"))
     entries = []
     for entry, name in rows:
         alert = alerts.get(entry.id)
@@ -166,6 +180,7 @@ def list_activity(
                 summary_at=summary_at,
                 no_alert=None if alert is not None or summary_at is not None else _no_alert(entry),
                 undo=undo.get(entry.id),
+                daily_summary=daily.get(entry.id),
             )
         )
     return ActivityPage(entries=entries, total=total, has_more=offset + len(entries) < total)

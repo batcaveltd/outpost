@@ -11,7 +11,9 @@ held: alerts still reach chat and ntfy, which never wait on Discord. Each pass o
    It mentions the linked account when one of its alerts is of a kind "Mention me for" has
    on, and during quiet hours is posted without a notification and without a mention (R57);
 3. queues, after it, an outage message for each device whose held Down alert is about an
-   outage still going (R49). The catch-up already notified, so these do not mention.
+   outage still going (R49). The catch-up already notified, so these do not mention;
+4. queues, last, a daily summary that was held, marked late (R58). It is not listed in the
+   catch-up: it appeared in chat in Outpost on time and is posted whole.
 
 A 429 is not unreachable: the service waits the time Discord asks for (`app.discord.bot`).
 """
@@ -24,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from app.discord.client import DiscordClient, DiscordError, DiscordRateLimited, DiscordUnreachable
 from app.discord.models import CHAT_KINDS, DiscordMessage, DiscordUnreachablePeriod
-from app.discord.outbox import NOT_CONNECTED, connected, mentions, open_period
+from app.discord.outbox import NOT_CONNECTED, connected, mentions, open_period, settle_summary
 from app.network.models import Activity, Alert, Device, StatePeriod
 from app.network.settings import read_settings
 from app.network.words import clock, in_quiet_hours, length
@@ -161,6 +163,21 @@ def recover(session: Session, period: DiscordUnreachablePeriod, now: datetime) -
                     queued_at=now,
                 )
             )
+    for row in held:
+        if row.kind == "daily_summary":
+            # R58: posted once, after the catch-up, marked with the time it was due; the
+            # period on the row is what marks it late.
+            session.add(
+                DiscordMessage(
+                    kind="daily_summary",
+                    daily_summary_id=row.daily_summary_id,
+                    status="pending",
+                    unreachable_period_id=period.id,
+                    silent=quiet,
+                    mentioned=row.mentioned and not quiet,
+                    queued_at=now,
+                )
+            )
     session.flush()
     log.info("Discord can be reached again; %d held messages caught up", len(held))
 
@@ -170,6 +187,7 @@ def _close_disconnected(session: Session, period: DiscordUnreachablePeriod, now:
     period.ended_at = now
     for row in _held(session, period):
         row.status, row.note = "skipped", NOT_CONNECTED
+        settle_summary(session, row)
     session.flush()
 
 
