@@ -18,6 +18,9 @@ DEFAULTS = {
     "quiet_hours": None,
     "chat_enabled": True,
     "retention_months": 12,
+    "discord_alerts": True,
+    "discord_mentions": {"down": True, "new_devices": True, "up": False, "daily_summary": False},
+    "discord_show_addresses": True,
 }
 
 VALID_CHANGES = {
@@ -32,6 +35,9 @@ VALID_CHANGES = {
     "quiet_hours": {"start": "23:00:00", "end": "07:00:00"},
     "chat_enabled": False,
     "retention_months": 6,
+    "discord_alerts": False,
+    "discord_mentions": {"down": False, "new_devices": True, "up": True, "daily_summary": True},
+    "discord_show_addresses": False,
 }
 
 INVALID_CHANGES = [
@@ -53,6 +59,10 @@ INVALID_CHANGES = [
     ("chat_enabled", "off"),
     ("retention_months", 0),
     ("retention_months", 121),
+    ("discord_alerts", "on"),
+    ("discord_mentions", {"down": "yes"}),
+    ("discord_mentions", {"down": True, "everyone": True}),
+    ("discord_show_addresses", None),
     ("no_such_setting", 1),
 ]
 

@@ -4,10 +4,20 @@ No test talks to Discord. `DiscordApi` answers the three calls the connection ma
 `discord` fixture points the routes at an `HttpDiscordClient` built on it.
 """
 
+import json
+from datetime import datetime
+
 import httpx
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.discord.client import API, HttpDiscordClient
+from app.discord.models import DiscordConnection, DiscordMessage
+from app.discord.outbox import deliver_next
+
+# The monitor tests' fixtures and scripted checks, for the tests of what a check queues.
+from tests.network.conftest import T0, Channel, channel, confirmed  # noqa: F401
 
 SECRET = "MTE5ODc2NTQzMjEw.Gx7abc.s3cret-bot-token-value"
 OTHER_SECRET = "MTIwMDAwMDAwMDAw.Hy8def.replacement-bot-token"
@@ -35,6 +45,10 @@ class DiscordApi:
         self.messages: dict[str, list[dict[str, object]]] = {}
         self.reachable = True
         self.requests: list[httpx.Request] = []
+        # Messages Outpost posted: (channel id, body), oldest first.
+        self.posted: list[tuple[str, dict[str, object]]] = []
+        # Answers to give the next create-message calls instead of posting, such as 429.
+        self.post_answers: list[httpx.Response] = []
 
     def post(self, channel_id: str, content: str, author: dict[str, object]) -> None:
         """A message in the channel, newest first as Discord lists them."""
@@ -50,6 +64,13 @@ class DiscordApi:
             return httpx.Response(401, json={"message": "401: Unauthorized", "code": 0})
         parts = request.url.path.removeprefix("/api/v10/").split("/")
         match parts:
+            case ["channels", channel_id, "messages"] if request.method == "POST":
+                if self.post_answers:
+                    return self.post_answers.pop(0)
+                if not any(c["id"] == channel_id for cs in self.channels.values() for c in cs):
+                    return httpx.Response(404, json={"message": "Unknown Channel", "code": 10003})
+                self.posted.append((channel_id, json.loads(request.content)))
+                return httpx.Response(200, json={"id": f"9{len(self.posted):017d}"})
             case ["users", "@me", "guilds"]:
                 return httpx.Response(200, json=self.guilds)
             case ["guilds", guild_id, "channels"] if guild_id in self.channels:
@@ -99,3 +120,70 @@ def connect(client, api: DiscordApi, author: dict[str, object] = CHRIS) -> dict[
     response = client.post("/api/v1/network/discord/link")
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def connect_in_db(db: Session, api: DiscordApi, at: datetime) -> DiscordConnection:
+    """A finished connection to Home and #network linked to Chris, written directly."""
+    row = DiscordConnection(
+        bot_token=api.token,
+        token_saved_at=at,
+        server_id=HOME,
+        server_name="Home",
+        channel_id=NETWORK,
+        channel_name="network",
+        web_url=WEB_URL,
+        account_id=str(CHRIS["id"]),
+        account_name="Chris",
+        connected_at=at,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def deliver(db: Session, api: DiscordApi, at: datetime) -> list[dict[str, object]]:
+    """Post every pending row as the `discord` service would; returns what was posted."""
+    before = len(api.posted)
+    client = api.client
+    while deliver_next(db, client, at):
+        pass
+    return [body for _, body in api.posted[before:]]
+
+
+def outbox(db: Session) -> list[DiscordMessage]:
+    db.flush()
+    return list(db.scalars(select(DiscordMessage).order_by(DiscordMessage.id)))
+
+
+def embed(body: dict[str, object]) -> dict[str, object]:
+    embeds = body["embeds"]
+    assert isinstance(embeds, list) and len(embeds) == 1
+    return embeds[0]
+
+
+def words(body: dict[str, object]) -> str:
+    """Every text a message shows: the mention line, title, description, fields and note."""
+    e = embed(body)
+    parts = [str(body.get("content", "")), str(e.get("title", "")), str(e.get("description", ""))]
+    for field in e.get("fields", []):
+        parts += [field["name"], field["value"]]
+    parts.append(str(e.get("footer", {}).get("text", "")))
+    return "\n".join(parts)
+
+
+def link(body: dict[str, object]) -> str:
+    [row] = body["components"]
+    [button] = row["components"]
+    assert (button["label"], button["style"]) == ("Open in Outpost", 5)
+    return button["url"]
+
+
+@pytest.fixture
+def discord_on(
+    channel: Channel,  # noqa: F811
+    confirmed: Session,  # noqa: F811
+    discord_api: DiscordApi,
+) -> Channel:
+    """A confirmed range, the ntfy stub, and Discord connected to #network with its defaults."""
+    connect_in_db(confirmed, discord_api, T0)
+    return channel

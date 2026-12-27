@@ -1,0 +1,292 @@
+"""What Outpost's messages in the Discord channel say (R11 to R17), one function per kind.
+
+Each function takes the facts it needs and the `Choices` made for this message: whether it
+mentions the linked account, whether it is posted without a notification, and whether IP
+and hardware addresses may be shown. It returns the body of Discord's create-message call.
+
+A message is one embed with a colored edge for its kind, and an Open in Outpost link button
+(R13). A Down alert's running time is Discord's relative timestamp markup, so "16 minutes
+ago" keeps counting without Outpost posting again (R11).
+
+With addresses hidden (R17), the functions leave the address fields out, and every text a
+message carries is also scrubbed of anything shaped like an IP or hardware address, since
+alert and summary text written for chat may name one.
+"""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from app.discord.client import Payload
+from app.network.settings import QuietHours
+from app.network.words import clock, clock_on, length, local, time_of_day
+
+# Discord's message flag for "post without a notification".
+SUPPRESS_NOTIFICATIONS = 1 << 12
+LINK_BUTTON = 5
+ACTION_ROW = 1
+BUTTON = 2
+
+RED = 0xB42318
+GREEN = 0x2E7D32
+ORANGE = 0xC2410C
+GREY = 0x6B7280
+
+# Discord's limit on an embed's description is 4096 characters; a summary lists at most this
+# many alerts and points to Activity for the rest.
+SUMMARY_LINES = 20
+
+PRIVATE_NOTE = (
+    "This is a private hardware address. Phones, tablets and laptops make these up, so this "
+    "may be a device you already know."
+)
+HIDDEN = "a hidden address"
+
+_IPV4 = r"\b(?:\d{1,3}\.){3}\d{1,3}\b"
+_AT_IP = re.compile(rf"\s+at\s+{_IPV4}")
+_IP = re.compile(_IPV4)
+_HARDWARE = re.compile(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b")
+
+
+@dataclass(frozen=True)
+class Choices:
+    # The address Outpost is opened at on the home network: the base of Open in Outpost.
+    web_url: str
+    # The linked account's id when this message mentions it (R14).
+    mention: str | None = None
+    # Posted without a notification (R16).
+    silent: bool = False
+    show_addresses: bool = True
+
+
+@dataclass(frozen=True)
+class Field:
+    name: str
+    value: str
+
+
+def hide_addresses(text: str) -> str:
+    """Leave IP and hardware addresses out of text written for chat (R17)."""
+    text = _AT_IP.sub("", text)
+    text = _IP.sub(HIDDEN, text)
+    return _HARDWARE.sub(HIDDEN, text)
+
+
+def _times(count: int) -> str:
+    return "once" if count == 1 else f"{count} times"
+
+
+def _relative(at: datetime) -> str:
+    """Discord shows this as "16 minutes ago" and keeps it current."""
+    return f"<t:{int(at.timestamp())}:R>"
+
+
+def _day_and_clock(at: datetime, now: datetime) -> str:
+    """Today, 10:14 AM; or Dec 24, 10:14 AM."""
+    if local(at).date() == local(now).date():
+        return f"Today, {clock(at)}"
+    return clock_on(at, now)
+
+
+def _message(
+    choices: Choices,
+    *,
+    title: str,
+    color: int,
+    link: str,
+    description: str | None = None,
+    fields: Sequence[Field] = (),
+    note: str | None = None,
+) -> Payload:
+    scrub = (lambda text: text) if choices.show_addresses else hide_addresses
+    embed: dict[str, object] = {"title": scrub(title), "color": color}
+    if description:
+        embed["description"] = scrub(description)
+    if fields:
+        embed["fields"] = [
+            {"name": f.name, "value": scrub(f.value), "inline": True} for f in fields
+        ]
+    if note:
+        embed["footer"] = {"text": scrub(note)}
+    payload: Payload = {
+        "content": f"<@{choices.mention}>" if choices.mention else "",
+        "embeds": [embed],
+        "allowed_mentions": (
+            {"parse": [], "users": [choices.mention]} if choices.mention else {"parse": []}
+        ),
+        "components": [
+            {
+                "type": ACTION_ROW,
+                "components": [
+                    {
+                        "type": BUTTON,
+                        "style": LINK_BUTTON,
+                        "label": "Open in Outpost",
+                        "url": f"{choices.web_url}{link}",
+                    }
+                ],
+            }
+        ],
+    }
+    if choices.silent:
+        payload["flags"] = SUPPRESS_NOTIFICATIONS
+    return payload
+
+
+def _device_link(device_id: UUID | None) -> str:
+    return f"/devices/{device_id}" if device_id is not None else "/activity"
+
+
+def down_alert(
+    choices: Choices,
+    *,
+    name: str,
+    device_id: UUID,
+    stopped_at: datetime,
+    downs_in_7_days: int,
+    now: datetime,
+) -> Payload:
+    """R11: the device, when it stopped answering and how long ago, and its week's outages."""
+    return _message(
+        choices,
+        title=f"{name} is down.",
+        description=(
+            f"It stopped answering at {clock_on(stopped_at, now)}, {_relative(stopped_at)}."
+        ),
+        note=f"It has been down {_times(downs_in_7_days)} in the last 7 days.",
+        color=RED,
+        link=_device_link(device_id),
+    )
+
+
+def repeated_alert(choices: Choices, *, name: str, device_id: UUID, text: str) -> Payload:
+    """The combined alert for a device over the repeated-outage limit."""
+    return _message(
+        choices,
+        title=f"{name} keeps going down.",
+        description=text,
+        color=RED,
+        link=_device_link(device_id),
+    )
+
+
+def up_alert(
+    choices: Choices,
+    *,
+    name: str,
+    device_id: UUID,
+    down_from: datetime | None,
+    back_at: datetime,
+    now: datetime,
+    text: str,
+) -> Payload:
+    """`text`, the alert as chat shows it, stands in when the outage is no longer recorded."""
+    description = text
+    if down_from is not None:
+        description = (
+            f"It was down for {length(back_at - down_from)}, from {clock_on(down_from, now)} "
+            f"to {clock_on(back_at, now)}."
+        )
+    return _message(
+        choices,
+        title=f"{name} is back up.",
+        description=description,
+        color=GREEN,
+        link=_device_link(device_id),
+    )
+
+
+def new_device_alert(
+    choices: Choices,
+    *,
+    device_id: UUID,
+    maker: str | None,
+    reported_name: str | None,
+    ip_address: str,
+    hardware_address: str,
+    is_private: bool,
+    first_seen_at: datetime,
+    now: datetime,
+) -> Payload:
+    """R12: maker, reported name, IP address and first-seen time, and whether the hardware
+    address is a private one. Addresses only when they may be shown (R17)."""
+    fields = [
+        Field("Maker", maker or "Unknown"),
+        Field("Reports itself as", reported_name or "Unknown"),
+    ]
+    if choices.show_addresses:
+        fields += [Field("IP address", ip_address), Field("Hardware address", hardware_address)]
+    fields.append(Field("First seen", _day_and_clock(first_seen_at, now)))
+    return _message(
+        choices,
+        title="A new device joined.",
+        fields=fields,
+        note=PRIVATE_NOTE if is_private else None,
+        color=ORANGE,
+        link=_device_link(device_id),
+    )
+
+
+def rejoin_alert(choices: Choices, *, name: str, device_id: UUID, text: str) -> Payload:
+    """A Not recognized device back on the network; `text` is the alert as chat shows it."""
+    return _message(
+        choices,
+        title=f"{name} rejoined.",
+        description=text,
+        color=ORANGE,
+        link=_device_link(device_id),
+    )
+
+
+def send_test_message(choices: Choices) -> Payload:
+    """Send test (R18)."""
+    return _message(
+        choices,
+        title="Test message from Outpost.",
+        description="Outpost can post in this channel. Alerts will arrive here.",
+        color=GREY,
+        link="/settings",
+    )
+
+
+def restart_summary(choices: Choices, *, text: str) -> Payload:
+    """The restart summary (PRD-0001 R21), posted without a mention (R15)."""
+    return _message(
+        choices, title="The monitor was off.", description=text, color=GREY, link="/activity"
+    )
+
+
+def no_data(choices: Choices, *, detail: str) -> Payload:
+    """A No data period that has ended, posted without a mention (R15)."""
+    return _message(
+        choices, title="The monitor had no data.", description=detail, color=GREY, link="/activity"
+    )
+
+
+def quiet_summary(
+    choices: Choices,
+    *,
+    quiet: QuietHours | None,
+    alerts: Sequence[tuple[datetime, str]],
+    now: datetime,
+) -> Payload:
+    """One message when quiet hours end, listing the alerts posted without a notification
+    while they lasted (R16). It mentions the linked account."""
+    title = "While quiet hours were on"
+    if quiet is not None:
+        title += f", {time_of_day(quiet.start)} to {time_of_day(quiet.end)}"
+    lines = [f"{clock_on(at, now)}: {text}" for at, text in alerts[:SUMMARY_LINES]]
+    if len(alerts) > SUMMARY_LINES:
+        lines.append(f"And {len(alerts) - SUMMARY_LINES} more in Activity in Outpost.")
+    count = len(alerts)
+    were = f"The {count} alerts were" if count != 1 else "The alert was"
+    return _message(
+        choices,
+        title=title,
+        description="\n".join(lines),
+        note=f"{were} posted here at the time, without a notification.",
+        color=GREEN,
+        link="/activity",
+    )

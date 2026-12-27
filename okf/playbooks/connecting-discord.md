@@ -1,7 +1,7 @@
 ---
 type: Playbook
 title: Connecting Discord
-description: How do I create the Discord bot Outpost connects as, invite it to my server limited to one channel, connect it from the Discord card in Settings, and check by hand against a real server that connecting, linking, replacing and disconnecting work?
+description: How do I create the Discord bot Outpost connects as, invite it to my server limited to one channel, connect it from the Discord card in Settings, and check by hand against a real server that connecting, linking, replacing, disconnecting and alerts in the channel (mentions, quiet hours, hidden addresses, Send test) work?
 tags: [playbook, discord, settings]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-27T18:00:00Z' }
 status: draft
@@ -72,4 +72,24 @@ the dev stack at the real Discord. The dev seed then leaves Discord unconnected.
 7. Press **Disconnect**: the card reads Not connected, and `make psql` shows
    `network_discord_connection` empty.
 
-Later work orders extend this check with alerts, buttons, chat and the daily summary.
+## Alerts in the channel (work order B)
+
+Connect again first. `docker compose logs -f discord` shows what the service posts.
+
+1. Press **Send test** in the Alerts card: one message arrives in the channel and mentions
+   you, and Settings reads "Chat: sent. Discord: posted to # network. ntfy: …".
+2. Make a watched device stop answering (unplug it) until it is Down: one Down message
+   mentions you, with "stopped answering at …, N minutes ago" still counting a few minutes
+   later, the week's count, and an Open in Outpost link that opens the device on the home
+   network. Plug it back in: one Up message, no mention.
+3. Connect a device Outpost has not seen: the new-device message gives maker, reported name,
+   IP and hardware address and first seen.
+4. Turn off **Show IP and hardware addresses in Discord messages**, save, and repeat step 3
+   with another device: no address appears.
+5. Set quiet hours to cover the next few minutes and repeat step 2: the messages arrive with
+   no notification and no mention. When quiet hours end, one summary that mentions you lists
+   them.
+6. Turn off **Discord** under Send alerts to and repeat step 2: nothing is posted to the
+   channel; chat and ntfy still get the alert.
+
+Later work orders extend this check with buttons, chat and the daily summary.

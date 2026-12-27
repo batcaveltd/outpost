@@ -29,6 +29,7 @@ from uuid import UUID
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session
 
+from app.discord.outbox import queue_no_data
 from app.network.alerts import (
     AlertRules,
     alert_down,
@@ -143,6 +144,8 @@ def _record_no_data(session: Session, period: NoDataPeriod) -> None:
         .values(first_missed_at=None)
     )
     session.flush()
+    # Posted to the Discord channel without a mention (R15); it ended just now.
+    queue_no_data(session, read_settings(session).values, period, period.ended_at)
 
 
 # --- States ----------------------------------------------------------------------------------

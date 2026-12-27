@@ -1,13 +1,38 @@
-"""The Discord module's records. Migration `0009` creates `network_discord_connection`; the
-invariants below are mirrored there."""
+"""The Discord module's records. Migration `0009` creates `network_discord_connection` and
+`0010` creates `network_discord_messages`; the invariants below are mirrored there."""
 
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, String, Text, UniqueConstraint, func, true
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    false,
+    func,
+    text,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
+
+# What a Discord message is about. `alert` and `test` carry an alert; `restart_summary` the
+# chat message it repeats; `no_data` the period; `quiet_summary` lists the alerts posted
+# without a notification during quiet hours (R16).
+MESSAGE_KINDS = ("alert", "test", "restart_summary", "no_data", "quiet_summary")
+# `held` and `caught_up` belong to work order C (Discord unreachable); B uses the rest.
+MESSAGE_STATUSES = ("pending", "posted", "held", "caught_up", "failed", "skipped")
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    return f"{column} IN ({', '.join(repr(v) for v in values)})"
 
 
 class DiscordConnection(Base):
@@ -61,3 +86,83 @@ class DiscordConnection(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class DiscordMessage(Base):
+    """One message for the Discord channel: the outbox row a check writes beside the ntfy
+    post, and what became of it (PLAN-0002 work order B).
+
+    A check queues the row as `pending` in its own transaction; the `discord` service posts
+    it, rendered from the records as they are then. Whether it mentions the linked account
+    and whether it is posted without a notification are decided when it is queued. `id`
+    orders the rows: every row a check writes shares one `queued_at`.
+    """
+
+    __tablename__ = "network_discord_messages"
+    __table_args__ = (
+        CheckConstraint(_in("kind", MESSAGE_KINDS), name="network_discord_messages_kind"),
+        CheckConstraint(_in("status", MESSAGE_STATUSES), name="network_discord_messages_status"),
+        CheckConstraint(
+            "(kind IN ('alert', 'test')) = (alert_id IS NOT NULL)",
+            name="network_discord_messages_alert",
+        ),
+        CheckConstraint(
+            "(kind = 'restart_summary') = (chat_message_id IS NOT NULL)",
+            name="network_discord_messages_chat_message",
+        ),
+        CheckConstraint(
+            "(kind = 'no_data') = (no_data_period_id IS NOT NULL)",
+            name="network_discord_messages_no_data_period",
+        ),
+        CheckConstraint(
+            "(status = 'posted') = (posted_at IS NOT NULL)", name="network_discord_messages_posted"
+        ),
+        CheckConstraint(
+            "discord_message_id IS NULL OR posted_at IS NOT NULL",
+            name="network_discord_messages_id_if_posted",
+        ),
+        CheckConstraint(
+            "NOT (silent AND mentioned)", name="network_discord_messages_silent_unmentioned"
+        ),
+        CheckConstraint(
+            "summary_id IS NULL OR summary_id <> id", name="network_discord_messages_summary_other"
+        ),
+        UniqueConstraint("discord_message_id", name="network_discord_messages_discord_id_key"),
+        Index(
+            "ix_network_discord_messages_pending",
+            "id",
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(24))
+    alert_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("network_alerts.id", ondelete="CASCADE"), index=True
+    )
+    chat_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("chat_messages.id", ondelete="CASCADE"), index=True
+    )
+    no_data_period_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("network_no_data_periods.id", ondelete="CASCADE"), index=True
+    )
+    # The message this one replies to in the channel (work order C).
+    reply_to_id: Mapped[int | None] = mapped_column(
+        ForeignKey("network_discord_messages.id", ondelete="SET NULL"), index=True
+    )
+    # For an alert posted without a notification in quiet hours: the summary that listed it.
+    summary_id: Mapped[int | None] = mapped_column(
+        ForeignKey("network_discord_messages.id", ondelete="SET NULL"), index=True
+    )
+    status: Mapped[str] = mapped_column(String(16))
+    # Posted without a notification (Discord's suppress-notifications flag).
+    silent: Mapped[bool] = mapped_column(default=False, server_default=false())
+    mentioned: Mapped[bool] = mapped_column(default=False, server_default=false())
+    edit_pending: Mapped[bool] = mapped_column(default=False, server_default=false())
+    discord_message_id: Mapped[str | None] = mapped_column(String(32))
+    queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Why it was not posted, in words Activity and Settings can show.
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -1,6 +1,6 @@
 import { type UndoState, parseUndo } from "./chat";
 import { request } from "./client";
-import { type Json, bool, list, num, numOrNull, rec, str, strOrNull } from "./parse";
+import { type Json, bool, list, num, numOrNull, oneOf, rec, str, strOrNull } from "./parse";
 
 export const ACTIVITY_FILTERS = ["all", "state", "new", "changes", "monitor"] as const;
 export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number];
@@ -104,9 +104,29 @@ export async function listActivity(
   return parseActivityPage(await request("GET", `${BASE}/activity?${params.toString()}`));
 }
 
-/** Send test (R55): a test alert in chat and on the notification channel. */
-export async function sendTestAlert(): Promise<AlertInfo> {
-  return parseAlert(rec(await request("POST", `${BASE}/alerts/test`), "alert"));
+/** What Send test did at one destination: `text` follows the destination's name. */
+export type TestDestination = { outcome: "sent" | "off" | "failed"; text: string };
+
+export type TestAlert = AlertInfo & {
+  results: { chat: TestDestination; discord: TestDestination; ntfy: TestDestination };
+};
+
+function destination(o: Json): TestDestination {
+  return { outcome: oneOf(o, "outcome", ["sent", "off", "failed"] as const), text: str(o, "text") };
+}
+
+/** Send test (R55, R18): a test alert in chat, at ntfy and in the Discord channel. */
+export async function sendTestAlert(): Promise<TestAlert> {
+  const o = rec(await request("POST", `${BASE}/alerts/test`), "alert");
+  const results = rec(o.results, "results");
+  return {
+    ...parseAlert(o),
+    results: {
+      chat: destination(rec(results.chat, "chat")),
+      discord: destination(rec(results.discord, "discord")),
+      ntfy: destination(rec(results.ntfy, "ntfy")),
+    },
+  };
 }
 
 /** Mark a sent alert a false alarm (R59). */

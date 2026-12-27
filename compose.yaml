@@ -73,6 +73,23 @@ services:
       timeout: 3s
       retries: 12
 
+  # Posts the Discord outbox (PLAN-0002 work order B). With DISCORD_CLIENT=fake it logs each
+  # message instead of posting it: `docker compose logs discord`.
+  discord:
+    build: { context: backend, target: dev }
+    command: ["python", "-m", "app.discord.bot"]
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./backend:/srv/backend
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.discord.bot", "--healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   # The local chat model server (PLAN-0001 Q3). No published port: only the api calls it, at
   # CHAT_MODEL_URL. The model lives in the named volume; pull it once with
   #   docker compose exec ollama ollama pull qwen3:8b

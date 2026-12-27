@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: outpost architecture
-description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, how do chat answers, chat changes and Undo work, and how is Discord connected from Settings?
+description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, how do chat answers, chat changes and Undo work, how is Discord connected from Settings, and how are alerts queued, rendered and posted to the Discord channel with mentions, quiet hours and the address switch?
 tags: [architecture, overview]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -14,12 +14,13 @@ status: draft
 | `db` | — | not published (`make psql`) | Postgres 19. Schema is owned by Alembic migrations. |
 | `api` | `backend/` | http://localhost:8003 | FastAPI on Python 3.14; owns all data access. Runs migrations and the dev seed on start. |
 | `monitor` | `backend/` | — | Same image as `api`, command `python -m app.network.monitor`. Runs the checks (see Monitor) and touches a heartbeat file its health check reads. |
+| `discord` | `backend/` | — | Same image as `api`, command `python -m app.discord.bot`. Posts the Discord outbox (see Alerts in Discord) and touches a heartbeat file its health check reads. Outbound only. |
 | `web` | `frontend/` | http://localhost:5176 | React 19 + TypeScript, built with Vite. |
 | `ollama` | — | not published | Ollama serving chat's local model (`CHAT_MODEL`, default `qwen3:8b`) from the `ollama-models` volume. The `api` calls it at `CHAT_MODEL_URL`; nothing depends on it being up. |
 
 `API_PORT` and `WEB_PORT` move the host ports in `compose.yaml` and the Makefile.
 
-Production is `infra/compose.prod.yaml` (project `outpost-prod`): the same five services
+Production is `infra/compose.prod.yaml` (project `outpost-prod`): the same six services
 from the `prod` image targets, each `restart: unless-stopped`, configured from `infra/.env`.
 The `monitor` runs with `network_mode: host` and `NET_RAW` and reaches `db` on a port
 published on the host's loopback; `web` (Caddy) is the only service on the LAN and proxies
@@ -166,10 +167,42 @@ quiet hours. In the 7:00 AM summary." Only alerts that would have been posted ar
 posts one notification listing every held alert not yet summarized and sets `summary_at` on
 them, whether or not the channel accepts it.
 
-`POST network/alerts/test` (Send test, R55) writes an alert of kind `test` with no Activity
-entry, a chat message, and a post to the channel, ignoring quiet hours; it answers 201 with the
-alert, whose `channel_note` says why it was not posted, if it was not. Tests replace the
-`get_notifier` dependency in `routes.py`. In chat a test alert has no actions.
+`POST network/alerts/test` (Send test, R55, PRD-0002 R18) writes an alert of kind `test` with
+no Activity entry, a chat message, a post to ntfy and a post straight to the Discord channel
+(not through the outbox), ignoring quiet hours. It answers 201 with the alert plus `results`:
+`chat`, `discord` and `ntfy`, each `{outcome: sent|off|failed, text}`; Settings shows them as
+"Chat: sent. Discord: posted to # network. ntfy: off." Tests replace the `get_notifier` and
+`get_discord_client` dependencies. In chat a test alert has no actions.
+
+# Alerts in Discord
+
+PLAN-0002 work order B. Discord sits beside ntfy; the rules above still decide what is sent.
+`backend/app/discord/outbox.py` queues `network_discord_messages` rows in the check's own
+transaction, so a check never waits on Discord. Nothing is queued unless the connection is
+complete (account linked) and `discord_alerts` is on.
+
+| Queued by | Kind | Mention | Rendered as |
+|---|---|---|---|
+| `send_alert` (sent alerts only) | `alert` | `discord_mentions`: `down` for down and repeated, `new_devices` for new device and rejoin, `up` for up | `render.py`: one function per alert kind |
+| `restart_summary` | `restart_summary` | never (R15) | the chat summary's text |
+| `_record_no_data` in `checks.py` | `no_data` | never (R15) | the `no_data` entry's detail |
+| `send_quiet_hours_summary` | `quiet_summary` | always (R16) | every silent alert not yet summarized |
+
+In quiet hours every row is `silent` (Discord's suppress-notifications flag, `1 << 12`) and
+unmentioned; the alert rows get `summary_id` when the first check after quiet hours queues
+the summary. ntfy still holds and summarizes as before.
+
+The `discord` service (`bot.py`) calls `deliver_next` every 2 seconds, one row per
+transaction, oldest `id` first. Each message is rendered when posted, from the records as
+they are then, with `discord_show_addresses` read at that moment: off leaves out the address
+fields and scrubs any IPv4 or hardware address from the text (`render.hide_addresses`). A
+message is one embed with an Open in Outpost link button to `web_url` + `/devices/<id>` (or
+`/activity`); Down uses `<t:unix:R>` so "16 minutes ago" keeps counting. Outcomes: posted
+(`discord_message_id`, `posted_at`, the connection's `last_delivered_at`); 401, 403 or 404 →
+`failed` with the reason in `note`; 429 → the service sleeps `retry_after` and retries the
+row; no answer or 5xx → the row stays `pending` for the next pass (held periods are work
+order C). A row found after Disconnect or with the switch off is `skipped` with the reason.
+With `DISCORD_CLIENT=fake` the dev service logs each message (`docker compose logs discord`).
 
 # Measures
 
