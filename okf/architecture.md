@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: outpost architecture
-description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, how do chat answers, chat changes and Undo work, how is Discord connected from Settings, how are alerts queued, rendered and posted to the Discord channel with mentions, quiet hours and the address switch, how is one Down message kept per outage and edited when the device returns, how are alerts held while Discord is unreachable and caught up after, and how do the buttons on Discord alerts reach Outpost over the Gateway, change devices with source discord, and edit the message?
+description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, how do chat answers, chat changes and Undo work, how is Discord connected from Settings, how are alerts queued, rendered and posted to the Discord channel with mentions, quiet hours and the address switch, how is one Down message kept per outage and edited when the device returns, how are alerts held while Discord is unreachable and caught up after, how do the buttons on Discord alerts reach Outpost over the Gateway, change devices with source discord, and edit the message, and how are messages in the Discord channel answered through chat, with Undo, Pick and Neither buttons and the From Discord mark?
 tags: [architecture, overview]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -14,7 +14,7 @@ status: draft
 | `db` | — | not published (`make psql`) | Postgres 19. Schema is owned by Alembic migrations. |
 | `api` | `backend/` | http://localhost:8003 | FastAPI on Python 3.14; owns all data access. Runs migrations and the dev seed on start. |
 | `monitor` | `backend/` | — | Same image as `api`, command `python -m app.network.monitor`. Runs the checks (see Monitor) and touches a heartbeat file its health check reads. |
-| `discord` | `backend/` | — | Same image as `api`, command `python -m app.discord.bot`. Posts the Discord outbox (see Alerts in Discord), keeps the Gateway websocket open in a thread for button presses (see Buttons in Discord), and touches a heartbeat file its health check reads. Outbound only. |
+| `discord` | `backend/` | — | Same image as `api`, command `python -m app.discord.bot`. Posts the Discord outbox (see Alerts in Discord), keeps the Gateway websocket open in a thread for button presses and channel messages (see Buttons in Discord, Chat in Discord), and touches a heartbeat file its health check reads. Outbound only. |
 | `web` | `frontend/` | http://localhost:5176 | React 19 + TypeScript, built with Vite. |
 | `ollama` | — | not published | Ollama serving chat's local model (`CHAT_MODEL`, default `qwen3:8b`) from the `ollama-models` volume. The `api` calls it at `CHAT_MODEL_URL`; nothing depends on it being up. |
 
@@ -266,6 +266,41 @@ PLAN-0002 work order D (R5, R23 to R31, R52, R55).
   undo}` from that latest Discord entry; `AlertCard` shows "<text> Changed from Discord at
   <time>." with Undo (source `chat`).
 
+# Chat in Discord
+
+PLAN-0002 work order E (R4, R32 to R41). `backend/app/discord/channel_chat.py`.
+
+- **Reading.** `dispatcher` hands each `MESSAGE_CREATE` to a one-thread `ThreadPoolExecutor`
+  (`bot.start_gateway`), so a model call of up to `CHAT_TIMEOUT_SECONDS` never blocks the
+  Gateway heartbeat. `answer_in_own_transaction` runs `answer` in its own transaction.
+- **Who is answered.** `question_in` accepts only a typed message (type 0 or 19) from
+  `account_id`, not a bot or webhook, in the connection's server and channel. Anything else,
+  including the link code posted again, returns None: no reply, nothing stored.
+- **Answering.** `ask(..., source="discord")` inside a savepoint. Both messages get
+  `origin = 'discord'`; write tools reach the device functions with source `discord` through
+  `Context.source`, so Activity reads "Changed from Discord". The answer is queued as a
+  `chat_reply` outbox row with `in_reply_to` (the question's Discord id, posted as a
+  `message_reference`). `ChatOff` and `ModelUnavailable` roll the savepoint back and queue a
+  `chat_notice` row with the fixed `CHAT_OFF` or `UNAVAILABLE` text in `body`.
+- **Posting.** Chat rows (`CHAT_KINDS`) are posted even with `discord_alerts` off and are never
+  held: while Discord is unreachable they stay `pending` and post after recovery, outside the
+  catch-up. `render_reply` builds the message from the chat message as it is now: the answer as
+  `content`, an embed with "Field: ~~before~~ to **after**" lines and a "From:" line of
+  Markdown links to each record in Outpost (a screen pointer becomes only the Open in Outpost
+  link), and the buttons.
+- **Buttons** (`custom_id` `outpost:chat_undo|chat_neither:<chat message id>` or
+  `outpost:chat_pick:<chat message id>:<device id>`, handled by `interactions._chat_press`).
+  Undo takes back every change in the answer that can still be undone, newest first. A device
+  button calls `pick(..., source="discord")` and queues the new answer as a reply to the
+  matches message. Neither calls `pick` with no device: `matches.declined = true`, a "Neither"
+  question and a "Nothing was changed." answer are stored, nothing changes. Each press answers
+  callback 7 with the answer re-rendered: "Picked …", "Neither. Nothing was changed." or
+  "Undone." in the footer and no buttons left to press. Pick with chat off answers privately;
+  Undo and alert buttons work with chat off or the model down.
+- **R39.** Only `answer` and a Discord pick queue chat rows; `POST chat/messages` never does.
+- **Chat in Outpost** marks `origin = 'discord'` messages with a From Discord tag
+  (`MessageItem`); `MatchPicker` disables a declined request.
+
 # Measures
 
 `GET network/measures` (`backend/app/network/measures.py`) returns the five R60 figures for
@@ -298,7 +333,7 @@ Activity reads `?kind=` and `?device=` from the address, which chat's source lin
 |---|---|
 | `model.py` | `ChatModel.reply`: one POST to Ollama's `/api/chat` with the tools, `think: false`, temperature 0. Any failure, including 404 for a model not pulled, is `ModelUnavailable`. |
 | `tools.py` | Read tools (`list_devices`, `find_device`, `find_address`, `device_outages`, `activity`) return records with ids and a `Source` each; write tools (`rename_device`, `keep_device`, `mark_not_recognized`, `set_watched`, `set_down_after`, `mute_device`) call the web's service functions with source `chat`; `web_only` answers remove and settings requests with the screen. No tool removes a device or changes a setting. A write to one of several devices a read found this turn, which Chris's message does not name, returns the matches instead (R48). |
-| `service.py` | `ask` runs the loop (at most 6 model calls). A write that names several devices ends the turn with `matches` and changes nothing; `pick` applies the stored call to the chosen device without the model. With no records, no change and no `web_only`, the answer is the fixed `CANNOT_ANSWER`, whatever the model wrote. |
+| `service.py` | `ask` runs the loop (at most 6 model calls). A write that names several devices ends the turn with `matches` and changes nothing; `pick` applies the stored call to the chosen device without the model (no device: Neither, from Discord). Both take `source` (`chat` or `discord`), which sets `origin` and the Activity source. With no records, no change and no `web_only`, the answer is the fixed `CANNOT_ANSWER`, whatever the model wrote. |
 | `routes.py` | `GET/POST chat/messages`, `POST chat/messages/{id}/pick`. 409 while `chat_enabled` is off, 503 when the model fails (the transaction rolls back, so the question is not stored). |
 
 `run_check` writes one `first_scan` chat message on the first scan (R2). Alerts are written to

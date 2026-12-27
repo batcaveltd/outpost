@@ -46,6 +46,7 @@ DEV_RANGE = "192.168.1.0/24"
 DEV_WEB_URL = "http://localhost:5176"
 # The Discord id of the seeded posted message; the fake client's own ids are nanosecond times.
 SEEDED_MESSAGE_ID = "900000000000000001"
+SEEDED_CHAT_MESSAGE_ID = "900000000000000002"
 
 
 @dataclass(frozen=True)
@@ -175,8 +176,57 @@ def seed(session: Session, now: datetime, discord: bool = True) -> bool:
         wrote = _seed_posted_alert(session) or wrote
     if discord and not session.scalar(select(exists().where(Activity.source == "discord"))):
         wrote = _seed_discord_change(session) or wrote
+    if discord and not session.scalar(select(exists().where(ChatMessage.origin == "discord"))):
+        wrote = _seed_discord_chat(session, now) or wrote
     session.flush()
     return wrote
+
+
+def _seed_discord_chat(session: Session, now: datetime) -> bool:
+    """A question asked in the Discord channel an hour ago and its answer, posted there, so
+    chat in Outpost shows both marked From Discord (mock 07)."""
+    session.flush()
+    printer = _device(session, "00:80:77:42:42:42")
+    if printer is None or session.scalar(select(DiscordConnection)) is None:
+        return False
+    asked = now - timedelta(hours=1)
+    session.add(
+        ChatMessage(
+            at=asked,
+            author="chris",
+            kind="question",
+            text="has the printer done this before?",
+            origin="discord",
+        )
+    )
+    reply = ChatMessage(
+        at=asked + timedelta(milliseconds=1),
+        author="outpost",
+        kind="answer",
+        text="Office printer is down now. No earlier outage is recorded for it.",
+        origin="discord",
+        sources=[
+            {
+                "kind": "outages",
+                "label": "1 outage recorded for Office printer",
+                "link": f"/devices/{printer.id}",
+                "ids": [str(printer.id)],
+            }
+        ],
+    )
+    session.add(reply)
+    session.flush()
+    session.add(
+        DiscordMessage(
+            kind="chat_reply",
+            chat_message_id=reply.id,
+            status="posted",
+            discord_message_id=SEEDED_CHAT_MESSAGE_ID,
+            queued_at=reply.at,
+            posted_at=reply.at + timedelta(seconds=2),
+        )
+    )
+    return True
 
 
 def _seed_discord_change(session: Session) -> bool:

@@ -19,7 +19,8 @@ export type ChatChange = {
 
 export type MatchDevice = { id: string; name: string | null; ipAddress: string | null };
 
-export type ChatMatches = { query: string; devices: MatchDevice[]; picked: string | null };
+/** `declined`: Neither was pressed in Discord, so nothing was changed (PRD-0002 R37). */
+export type ChatMatches = { query: string; devices: MatchDevice[]; picked: string | null; declined: boolean };
 
 /** The latest change made from the alert's buttons in Discord (PRD-0002 R52). */
 export type AlertHandled = { activityId: string; at: string; text: string; undo: UndoState };
@@ -37,6 +38,8 @@ export type ChatMessage = {
   at: string;
   author: "outpost" | "chris";
   kind: string;
+  /** Asked or answered in the Discord channel, or in chat in Outpost (PRD-0002 R38). */
+  origin: "web" | "discord";
   text: string;
   sources: ChatSource[];
   changes: ChatChange[];
@@ -78,6 +81,7 @@ function parseMatches(value: unknown): ChatMatches | null {
     query: str(o, "query"),
     devices: list(o, "devices", (d) => ({ id: str(d, "id"), name: strOrNull(d, "name"), ipAddress: strOrNull(d, "ip_address") })),
     picked: strOrNull(o, "picked"),
+    declined: o.declined === true,
   };
 }
 
@@ -110,6 +114,7 @@ function parseMessage(o: Json): ChatMessage {
     at: str(o, "at"),
     author: oneOf(o, "author", ["outpost", "chris"] as const),
     kind: str(o, "kind"),
+    origin: oneOf(o, "origin", ["web", "discord"] as const),
     text: str(o, "text"),
     sources: list(o, "sources", (s) => ({ label: str(s, "label"), link: str(s, "link") })),
     changes: list(o, "changes", parseChange),

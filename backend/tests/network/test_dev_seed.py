@@ -36,7 +36,11 @@ def test_the_dev_seed_adds_activity_with_a_sent_down_alert_and_a_web_change_once
     assert alert.sent_at is not None
     sources = db.scalars(select(Activity.source).where(Activity.source == "web")).all()
     assert sources == ["web"]
-    assert db.scalar(select(func.count()).select_from(ChatMessage)) == 2
+    # The alert and the restart summary; the question and answer from Discord are seeded too.
+    assert (
+        db.scalar(select(func.count()).select_from(ChatMessage).where(ChatMessage.origin == "web"))
+        == 2
+    )
 
 
 def test_the_dev_seed_connects_the_fake_discord_once(db):
@@ -75,6 +79,22 @@ def test_the_dev_seed_mutes_the_printer_from_its_discord_button_once(db):
     [change] = db.scalars(select(Activity).where(Activity.source == "discord")).all()
     alert = db.get_one(Alert, change.alert_id)
     assert (change.kind, alert.kind) == ("device_muted", "down")
+
+
+def test_the_dev_seed_adds_a_question_and_answer_from_discord_once(db):
+    from app.chat.models import ChatMessage
+    from app.discord.models import DiscordMessage
+
+    now = datetime(2026, 12, 23, tzinfo=UTC)
+    seed(db, now)
+    assert seed(db, now) is False
+
+    asked = db.scalars(
+        select(ChatMessage).where(ChatMessage.origin == "discord").order_by(ChatMessage.at)
+    ).all()
+    assert [(m.author, m.kind) for m in asked] == [("chris", "question"), ("outpost", "answer")]
+    [row] = db.scalars(select(DiscordMessage).where(DiscordMessage.kind == "chat_reply")).all()
+    assert (row.chat_message_id, row.status) == (asked[1].id, "posted")
 
 
 def test_the_dev_seed_leaves_discord_alone_with_the_real_client(db):

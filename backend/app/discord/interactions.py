@@ -23,7 +23,16 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.chat.model import ChatModel
+from app.chat.models import ChatMessage
+from app.chat.service import ChatOff, MessageNotFound, PickInvalid, pick, read_message
 from app.discord.actions import Pressed, custom_id, parse_custom_id
+from app.discord.channel_chat import (
+    ChatPress,
+    answer_in_own_transaction,
+    parse_chat_custom_id,
+    reply_to,
+)
 from app.discord.client import DiscordClient, DiscordError, Payload
 from app.discord.models import DiscordConnection, DiscordMessage
 from app.discord.outbox import Gone, connected, render_row
@@ -64,6 +73,7 @@ REMOVED = f"This device was removed from Outpost. {NOTHING}"
 NO_NAME = f"Give the device a name to keep it. {NOTHING}"
 NO_WATCH = f"Choose whether to watch it. {NOTHING}"
 FAILED = f"Outpost could not do that just now. {NOTHING}"
+CHAT_OFF = f"Chat is off. Turn it on in Settings in Outpost. {NOTHING}"
 
 
 def private(text: str) -> Payload:
@@ -247,6 +257,58 @@ def _updated(
     return {"type": UPDATE_MESSAGE, "data": body}
 
 
+def _chat_press(
+    session: Session,
+    pressed: ChatPress,
+    message_id: str,
+    connection: DiscordConnection,
+    now: datetime,
+) -> Payload:
+    """A button on a chat answer (R36, R37): Undo a change it made, or pick one of the
+    devices a request matched, or Neither. The answer is then edited in place; a picked
+    device's change is posted as a reply with its own Undo."""
+    row = session.scalar(
+        select(DiscordMessage).where(
+            DiscordMessage.discord_message_id == message_id, DiscordMessage.kind == "chat_reply"
+        )
+    )
+    if row is None or row.chat_message_id != pressed.message_id:
+        return private(UNKNOWN)
+    if pressed.action == "chat_undo":
+        message = session.get_one(ChatMessage, pressed.message_id)
+        changes = read_message(session, message).changes
+        # Newest first, each that can still be undone.
+        undoable = [c.activity_id for c in reversed(changes) if c.undo.available]
+        if not undoable:
+            reason = next((c.undo.reason for c in changes if c.undo.reason), None)
+            return private(f"{reason or 'Undo is no longer available.'} {NOTHING}")
+        try:
+            for activity_id in undoable:
+                undo_change(session, activity_id, now, "discord")
+        except UndoUnavailable as error:
+            return private(f"{error.reason} {NOTHING}")
+        except UndoNotFound:
+            return private(f"Undo is no longer available. {NOTHING}")
+    else:
+        try:
+            result = pick(session, pressed.message_id, pressed.target, now, source="discord")
+        except ChatOff:
+            return private(CHAT_OFF)
+        except PickInvalid as error:
+            return private(f"{error}. {NOTHING}")
+        except MessageNotFound:
+            return private(UNKNOWN)
+        if pressed.action == "chat_pick":
+            reply_to(session, result, message_id, now)
+    session.flush()
+    settings = read_settings(session).values
+    try:
+        body = render_row(session, row, connection, settings, now, edit=True)
+    except Gone:
+        return private(REMOVED)
+    return {"type": UPDATE_MESSAGE, "data": body}
+
+
 def handle(session: Session, interaction: dict[str, Any], now: datetime) -> Payload | None:
     """The answer to one interaction; None for kinds Outpost does not answer."""
     kind = interaction.get("type")
@@ -260,8 +322,14 @@ def handle(session: Session, interaction: dict[str, Any], now: datetime) -> Payl
     if _user_id(interaction) != connection.account_id:
         return private(NOT_OWNER)
     data = interaction.get("data") or {}
-    pressed = parse_custom_id(data.get("custom_id") if isinstance(data, dict) else None)
+    raw_id = data.get("custom_id") if isinstance(data, dict) else None
     message_id = _message_id(interaction)
+    chat_pressed = parse_chat_custom_id(raw_id)
+    if chat_pressed is not None:
+        if kind != COMPONENT or message_id is None:
+            return private(UNKNOWN)
+        return _chat_press(session, chat_pressed, message_id, connection, now)
+    pressed = parse_custom_id(raw_id)
     if pressed is None or message_id is None:
         return private(UNKNOWN)
     if (pressed.action == "keep_form") != (kind == MODAL_SUBMIT):
@@ -297,13 +365,29 @@ type Sessions = Callable[[], Session]
 type Clock = Callable[[], datetime]
 
 
+type Later = Callable[[Callable[[], None]], object]
+
+
+def _now(job: Callable[[], None]) -> None:
+    job()
+
+
 def dispatcher(
-    sessions: Sessions, client: DiscordClient, clock: Clock
+    sessions: Sessions,
+    client: DiscordClient,
+    clock: Clock,
+    model: Callable[[], ChatModel] | None = None,
+    later: Later = _now,
 ) -> Callable[[str, dict[str, Any]], None]:
     """What the Gateway calls with each event: an interaction is handled in its own
-    transaction, then answered."""
+    transaction, then answered. A message in the channel is handed to `later`, which runs
+    the chat answer (`app.discord.channel_chat`) off the Gateway's thread; with no `model`
+    messages are not read."""
 
     def dispatch(name: str, data: dict[str, Any]) -> None:
+        if name == "MESSAGE_CREATE" and model is not None:
+            later(lambda: answer_in_own_transaction(sessions, model, data, clock))
+            return
         if name != "INTERACTION_CREATE":
             return
         try:

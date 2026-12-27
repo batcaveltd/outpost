@@ -19,6 +19,7 @@ export function message(overrides: Record<string, unknown>) {
     at: new Date().toISOString(),
     author: "outpost",
     kind: "answer",
+    origin: "web",
     text: "",
     sources: [],
     changes: [],

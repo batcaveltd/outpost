@@ -38,7 +38,12 @@ from app.discord.client import (
     DiscordRejected,
     Payload,
 )
-from app.discord.models import DiscordConnection, DiscordMessage, DiscordUnreachablePeriod
+from app.discord.models import (
+    CHAT_KINDS,
+    DiscordConnection,
+    DiscordMessage,
+    DiscordUnreachablePeriod,
+)
 from app.network.models import Activity, Address, Alert, Device, NoDataPeriod, StatePeriod
 from app.network.settings import NetworkSettings, read_settings
 from app.network.words import in_quiet_hours
@@ -425,6 +430,16 @@ def render_row(
         return render.no_data(choices, detail=entry.detail)
     if row.kind == "catch_up":
         return _render_catch_up(session, choices, settings, row, now)
+    if row.kind == "chat_notice":
+        return render.chat_notice(row.body or "")
+    if row.kind == "chat_reply":
+        # Imported here: the chat service imports the monitor's checks, which import this.
+        from app.discord.channel_chat import AnswerGone, render_reply
+
+        try:
+            return render_reply(session, row, choices, now)
+        except AnswerGone as error:
+            raise Gone from error
     covered = session.execute(
         select(Alert.sent_at, Alert.changed_at, Alert.text)
         .join(DiscordMessage, DiscordMessage.alert_id == Alert.id)
@@ -471,6 +486,12 @@ def post_row(
                 "message_id": original.discord_message_id,
                 "fail_if_not_exists": False,
             }
+    elif row.in_reply_to is not None:
+        # A chat answer replies to the owner's question (R32).
+        payload["message_reference"] = {
+            "message_id": row.in_reply_to,
+            "fail_if_not_exists": False,
+        }
     try:
         message_id = client.post_message(connection.bot_token, connection.channel_id, payload)
     except (DiscordRejected, DiscordNotFound) as error:
@@ -505,7 +526,8 @@ def deliver_next(session: Session, client: DiscordClient, now: datetime) -> bool
     connection = connected(session)
     if connection is None:
         row.status, row.note = "skipped", NOT_CONNECTED
-    elif not settings.discord_alerts:
+    elif not settings.discord_alerts and row.kind not in CHAT_KINDS:
+        # The switch is for alerts; a chat answer is still posted.
         row.status, row.note = "skipped", SWITCHED_OFF
     else:
         post_row(session, client, row, connection, settings, now)
