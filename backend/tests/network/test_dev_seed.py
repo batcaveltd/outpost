@@ -37,3 +37,25 @@ def test_the_dev_seed_adds_activity_with_a_sent_down_alert_and_a_web_change_once
     sources = db.scalars(select(Activity.source).where(Activity.source == "web")).all()
     assert sources == ["web"]
     assert db.scalar(select(func.count()).select_from(ChatMessage)) == 2
+
+
+def test_the_dev_seed_connects_the_fake_discord_once(db):
+    from app.discord.client import FakeDiscordClient
+    from app.discord.connection import read_state
+
+    now = datetime(2026, 12, 23, tzinfo=UTC)
+    seed(db, now)
+    assert seed(db, now) is False
+
+    state = read_state(db)
+    assert state.status == "connected"
+    assert state.server is not None and state.server.name == FakeDiscordClient.SERVER.name
+    assert state.channel is not None and state.channel.name == "network"
+    assert state.account is not None and state.account.name == "chris"
+
+
+def test_the_dev_seed_leaves_discord_alone_with_the_real_client(db):
+    from app.discord.connection import read_state
+
+    seed(db, datetime(2026, 12, 23, tzinfo=UTC), discord=False)
+    assert read_state(db).status == "not_connected"

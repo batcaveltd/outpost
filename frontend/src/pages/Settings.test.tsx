@@ -39,11 +39,29 @@ const MEASURES = {
   review: { waiting: 2, oldest_since: null },
 };
 
+const DISCORD_URL = "/api/v1/network/discord";
+const NOT_CONNECTED = {
+  status: "not_connected",
+  secret_saved_at: null,
+  server: null,
+  channel: null,
+  account: null,
+  link_code: null,
+  web_url: null,
+  connected_at: null,
+  last_delivered_at: null,
+};
+
 type Handler = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** Stub `fetch`: the measures route answers `MEASURES`, every other call goes to `handler`. */
+/** Stub `fetch`: the measures route answers `MEASURES` and the Discord card's route reads Not
+ * connected; every other call goes to `handler`. */
 function stubFetch(handler: Handler, measures: Handler = async () => reply(200, MEASURES)) {
-  const mock = vi.fn((url: string, init?: RequestInit) => (url === MEASURES_URL ? measures(url, init) : handler(url, init)));
+  const mock = vi.fn((url: string, init?: RequestInit) => {
+    if (url === MEASURES_URL) return measures(url, init);
+    if (url === DISCORD_URL) return Promise.resolve(reply(200, NOT_CONNECTED));
+    return handler(url, init);
+  });
   vi.stubGlobal("fetch", mock);
   return mock;
 }
@@ -254,4 +272,13 @@ it("shows an error when the test alert cannot be sent", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
 
   expect((await screen.findByRole("alert")).textContent).toBe("The test alert was not sent: Internal Server Error");
+});
+
+it("shows the Discord card, not connected until the owner connects it", async () => {
+  stubFetch(vi.fn(async () => reply(200, read())));
+  render(<Settings />);
+
+  const card = await screen.findByRole("region", { name: "Discord" });
+  expect(await within(card).findByText("Not connected")).toBeTruthy();
+  expect(within(card).getByLabelText("Connection secret")).toBeTruthy();
 });

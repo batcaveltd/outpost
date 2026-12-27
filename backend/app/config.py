@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     chat_model: str = "qwen3:8b"
     # A CPU-only host can take a while to answer; longer than this is "unavailable".
     chat_timeout_seconds: float = 120.0
+    # How Outpost reaches Discord: `http` calls Discord's API; `fake` answers as server Home,
+    # channel network and account chris with the secret `outpost-dev`, for development.
+    discord_client: Literal["http", "fake"] = "http"
 
     @field_validator("tz")
     @classmethod

@@ -103,6 +103,11 @@ Back up to a file on the host:
 docker compose -f infra/compose.prod.yaml exec -T db pg_dump -U outpost -Fc outpost > outpost-$(date +%F).dump
 ```
 
+The dump contains the Discord bot token as plain text, because Outpost stores the connection
+secret in the database. Keep backup files where only you can read them. If a backup may have
+been seen by someone else, reset the token in Discord's Developer Portal and save the new one
+with Replace on the Discord card in Settings. The old token then stops working.
+
 Restore into a running stack (replaces what is there):
 
 ```sh

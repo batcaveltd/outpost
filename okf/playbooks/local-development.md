@@ -35,6 +35,12 @@ down-after time), change its `"ip_address"` to record an IP change, add an entry
 New device, or set the router's entry to `false` to get a No data period. Follow it with
 `docker compose logs -f monitor` and `make psql`.
 
+Discord is faked the same way: `DISCORD_CLIENT=fake` answers as server Home, channel network
+and account chris, accepts only the secret `outpost-dev`, and always finds the Link code. The
+seed connects it when no connection exists, so Settings reads Connected; after Disconnect,
+paste `outpost-dev`, press Check secret, then Link. `DISCORD_CLIENT=http make up` uses a real
+bot instead ([Connecting Discord](connecting-discord.md)).
+
 Alerts from these changes appear in Activity and as `chat_messages` rows. They reach a phone
 only once an ntfy topic URL is set in Settings (subscribe to the same topic in the ntfy
 app); without one, each alert notes "no notification channel is set". The seed also writes

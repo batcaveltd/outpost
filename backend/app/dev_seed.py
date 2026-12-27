@@ -3,7 +3,8 @@
 Idempotent: running it again changes nothing. `outpost-dev` is a dev fixture, not a secret.
 It sets the dev password, confirms the mock range, adds the mock devices that are kept
 or marked Not recognized, and adds Activity history with an alert and a restart summary
-(written while no web or chat change exists). The two New devices in
+(written while no web or chat change exists), and connects the fake Discord when no
+connection exists. The two New devices in
 `dev/fake_network.json` are left for the monitor's fake scanner to find, as it would on a
 real network.
 """
@@ -22,6 +23,8 @@ from app.auth.service import get_account, hash_password
 from app.chat.models import ChatMessage
 from app.config import get_settings
 from app.db import engine
+from app.discord.client import FakeDiscordClient
+from app.discord.models import DiscordConnection
 from app.network.alerts import clock
 from app.network.checks import monitor_state
 from app.network.models import (
@@ -38,6 +41,8 @@ from app.network.settings import NetworkSettingsUpdate, read_settings, update_se
 
 DEV_PASSWORD = "outpost-dev"
 DEV_RANGE = "192.168.1.0/24"
+# The dev UI's address, for Open in Outpost links from the fake Discord connection.
+DEV_WEB_URL = "http://localhost:5176"
 
 
 @dataclass(frozen=True)
@@ -136,8 +141,9 @@ def _seed_device(session: Session, mock: MockDevice, host: Host, now: datetime) 
         session.add(StatePeriod(device_id=device.id, state=mock.state, started_at=missed))
 
 
-def seed(session: Session, now: datetime) -> bool:
-    """Write whatever is missing. Returns whether anything was written."""
+def seed(session: Session, now: datetime, discord: bool = True) -> bool:
+    """Write whatever is missing. Returns whether anything was written. `discord` connects
+    the fake Discord when no connection exists; it is off when the real client is in use."""
     wrote = False
     if get_account(session) is None:
         session.add(
@@ -159,8 +165,32 @@ def seed(session: Session, now: datetime) -> bool:
         session.flush()
         _seed_history(session, now)
         wrote = True
+    if discord and session.scalar(select(DiscordConnection)) is None:
+        _seed_discord(session, now)
+        wrote = True
     session.flush()
     return wrote
+
+
+def _seed_discord(session: Session, now: datetime) -> None:
+    """Connect the fake Discord (`DISCORD_CLIENT=fake`) as if the owner had done all three
+    steps a week ago."""
+    fake = FakeDiscordClient
+    since = now - timedelta(days=7)
+    session.add(
+        DiscordConnection(
+            bot_token=fake.SECRET,
+            token_saved_at=since,
+            server_id=fake.SERVER.id,
+            server_name=fake.SERVER.name,
+            channel_id=fake.CHANNEL.id,
+            channel_name=fake.CHANNEL.name,
+            web_url=DEV_WEB_URL,
+            account_id=fake.ACCOUNT.id,
+            account_name=fake.ACCOUNT.name,
+            connected_at=since,
+        )
+    )
 
 
 def _device(session: Session, hardware_address: str) -> Device | None:
@@ -260,7 +290,8 @@ def main() -> None:
     if not get_settings().dev_seed:
         return
     with Session(engine()) as session, session.begin():
-        if seed(session, datetime.now(UTC)):
+        discord = get_settings().discord_client == "fake"
+        if seed(session, datetime.now(UTC), discord=discord):
             print(
                 f"dev seed: password {DEV_PASSWORD!r}, range {DEV_RANGE}, mock devices", flush=True
             )
