@@ -1,4 +1,5 @@
 import { NavLink } from "react-router-dom";
+import { Logo } from "./Logo";
 import { MonitorStatus } from "./MonitorStatus";
 
 type Props = { onSignOut: () => void; monitorRefresh?: number };
@@ -9,7 +10,10 @@ const linkClass = ({ isActive }: { isActive: boolean }) => (isActive ? "on" : ""
 export function Header({ onSignOut, monitorRefresh = 0 }: Props) {
   return (
     <header className="top">
-      <span className="brand">Outpost</span>
+      <span className="brand">
+        <Logo size={26} />
+        Outpost
+      </span>
       <span className="module">
         Module: <b>Network</b>
       </span>
