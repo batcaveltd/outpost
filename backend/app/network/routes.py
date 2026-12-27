@@ -16,6 +16,7 @@ from app.auth.deps import current_account
 from app.db import get_session
 from app.discord.client import DiscordClient
 from app.discord.routes import get_discord_client
+from app.discord.unreachable import unreachable_since
 from app.network.activity import (
     PAGE_MAX,
     ActivityFilter,
@@ -82,6 +83,9 @@ class MonitorStatus(BaseModel):
     check_interval_seconds: int
     last_check_finished_at: datetime | None
     seconds_since_last_check: int | None
+    # Since when Discord has not been reachable, for the notice under the header
+    # (PRD-0002 R50); null while it is, or while Discord is not connected.
+    discord_unreachable_since: datetime | None
 
 
 class RangeConfirm(BaseModel):
@@ -119,6 +123,7 @@ def read_monitor_status(session: Session, now: datetime) -> MonitorStatus:
         seconds_since_last_check=(
             max(0, int((now - finished).total_seconds())) if finished is not None else None
         ),
+        discord_unreachable_since=unreachable_since(session),
     )
 
 

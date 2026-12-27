@@ -44,6 +44,8 @@ ACTIVITY_KINDS = (
     "device_removed",
     # A Not recognized device back after more than its down-after time (migration 0006).
     "device_rejoined",
+    # Discord could not be reached for a while (PRD-0002 R54), migration 0011.
+    "discord_unreachable",
 )
 # `test` is Send test (R55), migration 0008; it belongs to no Activity entry.
 ALERT_KINDS = ("down", "up", "new_device", "rejoin", "repeated", "test")

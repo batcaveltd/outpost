@@ -265,6 +265,40 @@ def no_data(choices: Choices, *, detail: str) -> Payload:
     )
 
 
+def _were_held(count: int) -> str:
+    if count == 1:
+        return "1 alert was held. It appeared in chat in Outpost on time."
+    every = "Both" if count == 2 else "All"
+    return f"{count} alerts were held. {every} appeared in chat in Outpost on time."
+
+
+def catch_up(
+    choices: Choices,
+    *,
+    started_at: datetime,
+    ended_at: datetime,
+    lines: Sequence[tuple[datetime, str]],
+    alerts: int,
+    now: datetime,
+) -> Payload:
+    """One message when Discord can be reached again, listing each message held while it
+    could not, with the time it happened (R48). `alerts` counts the alerts among them."""
+    listed = [f"{clock_on(at, now)}: {text}" for at, text in lines[:SUMMARY_LINES]]
+    if len(lines) > SUMMARY_LINES:
+        listed.append(f"And {len(lines) - SUMMARY_LINES} more in Activity in Outpost.")
+    head = [_were_held(alerts)] if alerts else []
+    return _message(
+        choices,
+        title=(
+            f"Outpost could not reach Discord from {clock_on(started_at, now)} "
+            f"to {clock_on(ended_at, now)}."
+        ),
+        description="\n".join(head + listed),
+        color=GREY,
+        link="/activity",
+    )
+
+
 def quiet_summary(
     choices: Choices,
     *,

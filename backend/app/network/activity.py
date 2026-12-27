@@ -10,6 +10,7 @@ from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from app.chat.models import ChatMessage
+from app.discord.outcomes import DiscordOutcome, discord_outcomes
 from app.network.devices import get_device
 from app.network.models import Activity, Alert, Device
 from app.network.undo import UndoState, undo_states
@@ -50,6 +51,8 @@ class AlertRead(BaseModel):
     channel_note: str | None
     combined_count: int | None
     false_alarm_at: datetime | None
+    # What happened to it in Discord (PRD-0002 R53); null when nothing was queued for it.
+    discord: DiscordOutcome | None = None
 
 
 class ActivityEntry(BaseModel):
@@ -78,7 +81,7 @@ class ActivityPage(BaseModel):
     has_more: bool
 
 
-def alert_read(alert: Alert) -> AlertRead:
+def alert_read(alert: Alert, discord: DiscordOutcome | None = None) -> AlertRead:
     delay = (
         max(0, round((alert.sent_at - alert.changed_at).total_seconds()))
         if alert.sent_at is not None
@@ -96,6 +99,7 @@ def alert_read(alert: Alert) -> AlertRead:
         channel_note=alert.channel_note,
         combined_count=alert.combined_count,
         false_alarm_at=alert.false_alarm_at,
+        discord=discord,
     )
 
 
@@ -131,6 +135,7 @@ def list_activity(
     alerts = {
         a.activity_id: a for a in session.scalars(select(Alert).where(Alert.activity_id.in_(ids)))
     }
+    discord = discord_outcomes(session, (a.id for a in alerts.values()))
     summaries: dict[UUID | None, datetime] = {
         activity_id: at
         for activity_id, at in session.execute(
@@ -155,7 +160,7 @@ def list_activity(
                 source=entry.source,
                 before=entry.before,
                 after=entry.after,
-                alert=alert_read(alert) if alert is not None else None,
+                alert=alert_read(alert, discord.get(alert.id)) if alert is not None else None,
                 summary_at=summary_at,
                 no_alert=None if alert is not None or summary_at is not None else _no_alert(entry),
                 undo=undo.get(entry.id),
@@ -174,4 +179,4 @@ def mark_false_alarm(session: Session, alert_id: UUID, now: datetime) -> AlertRe
     if alert.false_alarm_at is None:
         alert.false_alarm_at = now
         session.flush()
-    return alert_read(alert)
+    return alert_read(alert, discord_outcomes(session, [alert.id]).get(alert.id))

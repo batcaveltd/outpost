@@ -42,6 +42,7 @@ from app.discord.outbox import (
     connected,
     post_row,
     queue_alert,
+    queue_outage_end,
     queue_quiet_summary,
     queue_restart_summary,
 )
@@ -381,7 +382,7 @@ def alert_up(
     reason = NOT_SENT_RESTART if rules.after_restart else None
     if count > limit:
         reason = reason or _over_limit_reason(count, limit)
-    return send_alert(
+    alert = send_alert(
         session,
         rules,
         entry,
@@ -393,6 +394,10 @@ def alert_up(
         device,
         reason,
     )
+    # One Discord message per outage: its Down message is edited whether or not the Up
+    # alert was sent, and the Up alert, when sent, replies to it (PRD-0002 R19 to R22).
+    queue_outage_end(session, device, outage_start, alert)
+    return alert
 
 
 def alert_new_device(

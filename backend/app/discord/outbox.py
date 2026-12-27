@@ -12,8 +12,16 @@ row decides when it is queued:
   without a mention. The first check after quiet hours end queues one summary that lists the
   alerts posted that way, and that summary mentions the linked account.
 
-`deliver_next` posts the oldest pending row, rendered from the records as they are then. The
-`discord` service (`app.discord.bot`) calls it; Send test calls `post_row` directly.
+- **Held** (R47): while an unreachable period is open (`app.discord.unreachable`) a row is
+  queued as `held`; the catch-up lists it when Discord answers again.
+
+One message per outage (R19 to R22): when a device comes back, `queue_outage_end` marks the
+outage's Down message `edit_pending` and makes the Up alert's row, if the Up alert was sent,
+a reply to it. A muted device's Up alert is not sent, so its Down message is only edited.
+
+`deliver_next` posts the oldest pending row and `edit_next` makes the oldest pending edit,
+each rendered from the records as they are then. The `discord` service (`app.discord.bot`)
+calls them; Send test calls `post_row` directly.
 """
 
 import logging
@@ -30,7 +38,7 @@ from app.discord.client import (
     DiscordRejected,
     Payload,
 )
-from app.discord.models import DiscordConnection, DiscordMessage
+from app.discord.models import DiscordConnection, DiscordMessage, DiscordUnreachablePeriod
 from app.network.models import Activity, Address, Alert, Device, NoDataPeriod, StatePeriod
 from app.network.settings import NetworkSettings, read_settings
 from app.network.words import in_quiet_hours
@@ -40,6 +48,7 @@ log = logging.getLogger(__name__)
 NOT_CONNECTED = "Not posted: Discord is not connected."
 SWITCHED_OFF = "Not posted: Discord alerts are off in Settings."
 GONE = "Not posted: what it was about has been deleted."
+EDIT_GONE = "Not edited: the message was deleted in Discord."
 WEEK = timedelta(days=7)
 
 
@@ -53,6 +62,13 @@ def connected(session: Session) -> DiscordConnection | None:
 
 def _on(session: Session, settings: NetworkSettings) -> bool:
     return settings.discord_alerts and connected(session) is not None
+
+
+def open_period(session: Session) -> DiscordUnreachablePeriod | None:
+    """The unreachable period still going, if any."""
+    return session.scalar(
+        select(DiscordUnreachablePeriod).where(DiscordUnreachablePeriod.ended_at.is_(None))
+    )
 
 
 def mentions(settings: NetworkSettings, alert_kind: str) -> bool:
@@ -79,9 +95,11 @@ def _queue(
     if not _on(session, settings):
         return None
     quiet = in_quiet_hours(settings.quiet_hours, now)
+    period = open_period(session)
     row = DiscordMessage(
         kind=kind,
-        status="pending",
+        status="pending" if period is None else "held",
+        unreachable_period_id=period.id if period is not None else None,
         silent=quiet,
         mentioned=mention and not quiet,
         queued_at=now,
@@ -99,6 +117,43 @@ def queue_alert(
     return _queue(
         session, settings, now, "alert", mention=mentions(settings, alert.kind), alert_id=alert.id
     )
+
+
+def outage_message(
+    session: Session, device: Device, outage_start: datetime
+) -> DiscordMessage | None:
+    """The Down message of the device's outage that started at `outage_start`: the latest
+    row for its Down alert that is posted or waiting to be. A held one has no message."""
+    return session.scalar(
+        select(DiscordMessage)
+        .join(Alert, Alert.id == DiscordMessage.alert_id)
+        .join(Activity, Activity.id == Alert.activity_id)
+        .where(
+            Alert.kind == "down",
+            Activity.device_id == device.id,
+            Activity.at >= outage_start,
+            DiscordMessage.kind == "alert",
+            DiscordMessage.status.in_(("pending", "posted")),
+        )
+        .order_by(DiscordMessage.id.desc())
+        .limit(1)
+    )
+
+
+def queue_outage_end(
+    session: Session, device: Device, outage_start: datetime, up_alert: Alert
+) -> None:
+    """The device came back (R19 to R22): mark its Down message for an edit, and post the Up
+    alert, when it was sent, as a reply to it. One Down message per outage (R21): nothing
+    new is posted for the Down itself."""
+    down = outage_message(session, device, outage_start)
+    if down is None:
+        return
+    down.edit_pending = True
+    reply = session.scalar(select(DiscordMessage).where(DiscordMessage.alert_id == up_alert.id))
+    if reply is not None:
+        reply.reply_to_id = down.id
+    session.flush()
 
 
 def queue_restart_summary(
@@ -131,6 +186,8 @@ def queue_quiet_summary(
                 DiscordMessage.kind == "alert",
                 DiscordMessage.silent.is_(True),
                 DiscordMessage.summary_id.is_(None),
+                # A held alert was not posted at the time; the catch-up lists it (R48).
+                DiscordMessage.status.not_in(("held", "caught_up")),
             )
             .order_by(DiscordMessage.id)
         )
@@ -165,7 +222,7 @@ def _since(entry: Activity, fallback: datetime) -> datetime:
 
 
 def _render_alert(
-    session: Session, choices: render.Choices, alert: Alert, now: datetime
+    session: Session, choices: render.Choices, alert: Alert, now: datetime, edit: bool
 ) -> Payload:
     if alert.kind == "test":
         return render.send_test_message(choices)
@@ -176,6 +233,25 @@ def _render_alert(
     name = _name(device)
     if alert.kind == "down":
         stopped_at = _since(entry, alert.changed_at)
+        outage = session.scalar(
+            select(StatePeriod).where(
+                StatePeriod.device_id == device.id,
+                StatePeriod.state == "down",
+                StatePeriod.started_at == stopped_at,
+            )
+        )
+        if edit and outage is not None and outage.ended_at is not None:
+            # The outage is over: the Down message is edited to say so, with no buttons to
+            # act (R19). A Down posted late is posted as a Down, then edited.
+            return render.up_alert(
+                choices,
+                name=name,
+                device_id=device.id,
+                down_from=outage.started_at,
+                back_at=outage.ended_at,
+                now=now,
+                text=alert.text,
+            )
         downs = session.scalar(
             select(func.count())
             .select_from(StatePeriod)
@@ -237,25 +313,82 @@ def _render_alert(
     return render.rejoin_alert(choices, name=name, device_id=device.id, text=alert.text)
 
 
+def caught_up_lines(session: Session, catch_up: DiscordMessage) -> list[tuple[datetime, str, str]]:
+    """What a catch-up lists, oldest first: (when it happened, what it said, kind of row)."""
+    lines: list[tuple[datetime, str, str]] = []
+    for listed in session.scalars(
+        select(DiscordMessage)
+        .where(DiscordMessage.summary_id == catch_up.id)
+        .order_by(DiscordMessage.id)
+    ):
+        if listed.kind == "alert" and (alert := session.get(Alert, listed.alert_id)) is not None:
+            lines.append((alert.sent_at or alert.changed_at, alert.text, "alert"))
+        elif listed.kind == "restart_summary" and (
+            message := session.get(ChatMessage, listed.chat_message_id)
+        ):
+            lines.append((message.at, message.text, listed.kind))
+        elif listed.kind == "no_data" and (
+            entry := session.scalar(
+                select(Activity).where(
+                    Activity.no_data_period_id == listed.no_data_period_id,
+                    Activity.kind == "no_data",
+                )
+            )
+        ):
+            lines.append((listed.queued_at, entry.detail, listed.kind))
+    lines.sort(key=lambda line: line[0])
+    return lines
+
+
+def _render_catch_up(
+    session: Session,
+    choices: render.Choices,
+    settings: NetworkSettings,
+    row: DiscordMessage,
+    now: datetime,
+) -> Payload:
+    period = (
+        session.get(DiscordUnreachablePeriod, row.unreachable_period_id)
+        if row.unreachable_period_id
+        else None
+    )
+    if period is None or period.ended_at is None:
+        raise Gone
+    lines = caught_up_lines(session, row)
+    return render.catch_up(
+        choices,
+        started_at=period.started_at,
+        ended_at=period.ended_at,
+        lines=[(at, text) for at, text, _ in lines],
+        alerts=sum(1 for _, _, kind in lines if kind == "alert"),
+        now=now,
+    )
+
+
 def render_row(
     session: Session,
     row: DiscordMessage,
     connection: DiscordConnection,
     settings: NetworkSettings,
     now: datetime,
+    *,
+    edit: bool = False,
 ) -> Payload:
-    """The message body for `row`, from the records as they are now. Raises `Gone`."""
+    """The message body for `row`, from the records as they are now. Raises `Gone`.
+
+    An edit's body mentions no one: an edit does not notify, and the mention line would
+    only repeat the one the post made."""
     choices = render.Choices(
         web_url=connection.web_url or "",
-        mention=connection.account_id if row.mentioned else None,
-        silent=row.silent,
+        mention=connection.account_id if row.mentioned and not edit else None,
+        silent=row.silent and not edit,
         show_addresses=settings.discord_show_addresses,
     )
     if row.kind in ("alert", "test"):
         alert = session.get(Alert, row.alert_id) if row.alert_id else None
         if alert is None:
             raise Gone
-        return _render_alert(session, choices, alert, now)
+        return _render_alert(session, choices, alert, now, edit)
     if row.kind == "restart_summary":
         message = session.get(ChatMessage, row.chat_message_id) if row.chat_message_id else None
         if message is None:
@@ -271,6 +404,8 @@ def render_row(
         if period is None or entry is None:
             raise Gone
         return render.no_data(choices, detail=entry.detail)
+    if row.kind == "catch_up":
+        return _render_catch_up(session, choices, settings, row, now)
     covered = session.execute(
         select(Alert.sent_at, Alert.changed_at, Alert.text)
         .join(DiscordMessage, DiscordMessage.alert_id == Alert.id)
@@ -309,10 +444,19 @@ def post_row(
         session.flush()
         return
     assert connection.channel_id is not None
+    if row.reply_to_id is not None:
+        original = session.get(DiscordMessage, row.reply_to_id)
+        if original is not None and original.discord_message_id is not None:
+            # R20: a reply to the Down message; posted anyway if that was deleted (R51).
+            payload["message_reference"] = {
+                "message_id": original.discord_message_id,
+                "fail_if_not_exists": False,
+            }
     try:
         message_id = client.post_message(connection.bot_token, connection.channel_id, payload)
     except (DiscordRejected, DiscordNotFound) as error:
         row.status, row.note = "failed", f"Not posted: {error}."
+        row.edit_pending = False
         session.flush()
         return
     row.status = "posted"
@@ -346,5 +490,50 @@ def deliver_next(session: Session, client: DiscordClient, now: datetime) -> bool
         row.status, row.note = "skipped", SWITCHED_OFF
     else:
         post_row(session, client, row, connection, settings, now)
+    session.flush()
+    return True
+
+
+def edit_next(session: Session, client: DiscordClient, now: datetime) -> bool:
+    """Make the oldest pending edit of a posted message (R19). Returns False when none is
+    pending or Discord is off.
+
+    A message deleted in Discord (404) or one Discord refuses to change is recorded in its
+    row's note and nothing else changes (R51). Raises `DiscordRateLimited` and
+    `DiscordUnreachable` with the row left as it was.
+    """
+    settings = read_settings(session).values
+    connection = connected(session)
+    if connection is None or connection.channel_id is None or not settings.discord_alerts:
+        return False
+    row = session.scalar(
+        select(DiscordMessage)
+        .where(DiscordMessage.edit_pending.is_(True), DiscordMessage.status == "posted")
+        .order_by(DiscordMessage.id)
+        .limit(1)
+        .with_for_update(skip_locked=True)
+    )
+    if row is None:
+        return False
+    try:
+        payload = render_row(session, row, connection, settings, now, edit=True)
+    except Gone:
+        row.edit_pending = False
+        session.flush()
+        return True
+    payload.pop("flags", None)
+    assert row.discord_message_id is not None
+    try:
+        client.edit_message(
+            connection.bot_token, connection.channel_id, row.discord_message_id, payload
+        )
+    except DiscordNotFound:
+        row.note = EDIT_GONE
+    except DiscordRejected as error:
+        row.note = f"Not edited: {error}."
+    else:
+        row.edited_at = now
+        connection.last_delivered_at = now
+    row.edit_pending = False
     session.flush()
     return True
