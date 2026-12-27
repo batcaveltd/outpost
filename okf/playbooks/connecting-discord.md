@@ -1,7 +1,7 @@
 ---
 type: Playbook
 title: Connecting Discord
-description: How do I create the Discord bot Outpost connects as, invite it to my server limited to one channel, connect it from the Discord card in Settings, and check by hand against a real server that connecting, linking, replacing, disconnecting, alerts in the channel (mentions, quiet hours, hidden addresses, Send test), the edited Down message with its Up reply, holding and catching up alerts while Discord is unreachable, and the buttons on alerts (Mute, False alarm, Name and keep with its form, Not recognized, Undo, presses by others) work?
+description: How do I create the Discord bot Outpost connects as, invite it to my server limited to one channel, connect it from the Discord card in Settings, and check by hand against a real server that connecting, linking, replacing, disconnecting, alerts in the channel (mentions, quiet hours, hidden addresses, Send test), the edited Down message with its Up reply, holding and catching up alerts while Discord is unreachable, the buttons on alerts (Mute, False alarm, Name and keep with its form, Not recognized, Undo, presses by others), and the daily summary with its Review button, late posting and the four Discord figures work?
 tags: [playbook, discord, settings]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-27T18:00:00Z' }
 status: draft
@@ -143,4 +143,19 @@ Follow the table in [Chat and the local model](chat-and-the-local-model.md#chat-
 It needs the model pulled and Message Content Intent on, since Outpost reads every message
 the linked account posts.
 
-Work order F extends this check with the daily summary.
+## Daily summary and the Discord figures (work order F)
+
+Set the summary time in Settings, In Discord, to two minutes from now and save.
+
+1. At that time the channel gets "Yesterday, …" with the five fields, or the one line after a
+   quiet day. Chat in Outpost shows the same summary at the same minute. With New devices
+   waiting, both have a Review button that opens Review.
+2. Activity, Discord filter: the entry "Summary for …" reads "Posted to Discord … No mention."
+   With "The daily summary" on under Mention me for, the next summary mentions you.
+3. Turn "Post a summary of the day before" off, or disconnect, and move the time forward: no
+   summary appears anywhere.
+4. Block the machine's outbound traffic to Discord across the summary time. The summary
+   appears in chat in Outpost on time. Unblock it: the catch-up is posted, then the summary
+   marked "Due at … Posted late", and Activity says posted late.
+5. Settings shows "Discord, since …" with Alerts posted, Held, Longest time unreachable and
+   Handled in Discord. A button pressed on an alert raises Handled.

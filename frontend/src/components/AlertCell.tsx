@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { type ActivityEntry, type AlertInfo, type DiscordOutcome, markFalseAlarm, messageOf } from "../api";
+import {
+  type ActivityEntry,
+  type AlertInfo,
+  type DiscordOutcome,
+  type SummaryOutcome,
+  markFalseAlarm,
+  messageOf,
+} from "../api";
 import { clock, duration, plural } from "../format";
 
 const AFTER: Record<string, string> = {
@@ -50,6 +57,24 @@ export function discordLine(d: DiscordOutcome): string {
   }
 }
 
+/** What became of a daily summary in Discord (PRD-0002 R54, R58). */
+export function summaryLine(s: SummaryOutcome): string {
+  const notify = s.silent ? " without a notification: quiet hours." : ".";
+  const mention = s.mentioned ? " Mentioned you." : s.silent ? "" : " No mention.";
+  switch (s.status) {
+    case "pending":
+      return "Waiting to be posted to Discord.";
+    case "held":
+      return `Held for Discord, which cannot be reached. Due at ${clock(s.dueAt)}; it will be posted after the catch-up message.`;
+    case "posted":
+      return `Posted to Discord ${s.postedAt === null ? "" : clock(s.postedAt)}${notify}${mention}`;
+    case "posted_late":
+      return `Posted late to Discord${s.postedAt === null ? "" : `, at ${clock(s.postedAt)}`}, after Discord could not be reached at ${clock(s.dueAt)}.`;
+    case "not_posted":
+      return `Not posted to Discord: ${(s.note ?? "no reason recorded.").replace(/^Not posted: /, "")}`;
+  }
+}
+
 type Props = { entry: ActivityEntry; onMarked: (alert: AlertInfo) => void };
 
 /** What happened to an entry's alert: when it was sent and how long after the change, or why
@@ -60,6 +85,7 @@ export function AlertCell({ entry, onMarked }: Props) {
   const alert = entry.alert;
 
   if (alert === null) {
+    if (entry.dailySummary !== null) return <>{summaryLine(entry.dailySummary)}</>;
     if (entry.summaryAt !== null) return <>One summary in chat at {clock(entry.summaryAt)}.</>;
     return <span className="muted">{entry.noAlert ?? "No alert"}</span>;
   }

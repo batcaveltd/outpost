@@ -47,6 +47,7 @@ function entry(discord: DiscordOutcome | null): ActivityEntry {
     summaryAt: null,
     noAlert: null,
     undo: null,
+    dailySummary: null,
   };
 }
 

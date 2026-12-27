@@ -18,6 +18,8 @@ const DEFAULTS: NetworkSettings = {
   discord_alerts: true,
   discord_mentions: { down: true, new_devices: true, up: false, daily_summary: false },
   discord_show_addresses: true,
+  daily_summary_enabled: true,
+  daily_summary_time: "08:00:00",
 };
 
 const NEVER_CHANGED = Object.fromEntries(Object.keys(DEFAULTS).map((key) => [key, null]));
@@ -365,5 +367,31 @@ it("shows Mention me for and the address switch in the In Discord card, and save
   expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
     discord_mentions: { down: true, new_devices: true, up: true, daily_summary: false },
     discord_show_addresses: false,
+  });
+});
+
+it("shows the daily summary switch and time in the In Discord card, and saves them", async () => {
+  const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
+    init?.method === "PUT" ? reply(200, read()) : reply(200, read()),
+  );
+  stubFetch(fetchMock);
+  render(<Settings />);
+
+  const card = await screen.findByRole("region", { name: "In Discord" });
+  const on = within(card).getByLabelText("Post a summary of the day before") as HTMLInputElement;
+  const time = within(card).getByLabelText("Summary time") as HTMLInputElement;
+  expect(on.checked).toBe(true);
+  expect(time.value).toBe("08:00");
+
+  fireEvent.change(time, { target: { value: "07:30" } });
+  fireEvent.click(on);
+  expect(time.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+  await screen.findByText("Settings saved.");
+  const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+  expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
+    daily_summary_enabled: false,
+    daily_summary_time: "07:30:00",
   });
 });
