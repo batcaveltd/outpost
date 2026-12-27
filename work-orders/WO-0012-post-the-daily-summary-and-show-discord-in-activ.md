@@ -2,7 +2,7 @@
 type: Work Order
 id: WO-0012
 title: Post the daily summary and show Discord in Activity and Settings
-status: planned
+status: built
 branch: wo/0012-post-the-daily-summary-and-show-discord-in-activ
 kind: feature
 prd: PRD-0002
