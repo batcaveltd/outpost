@@ -169,6 +169,24 @@ it("shows whether a change came from the web or from chat", async () => {
   expect(within(row).getByRole("link", { name: "Thermostat" }).getAttribute("href")).toBe(`/devices/${THERMOSTAT}`);
 });
 
+it("tags a change made in Discord Changed from Discord and offers its Undo", async () => {
+  const change = entry({
+    at: "2026-12-23T19:05:00Z",
+    kind: "alert_false_alarm",
+    detail: "Office printer: marked the 6:52 PM alert a false alarm.",
+    source: "discord",
+    no_alert: "No alert",
+    undo: { available: true, reason: null },
+  });
+  stub({ entries: [change], total: 1, has_more: false });
+  renderPage();
+
+  await screen.findByRole("table");
+  const row = rowWith("Office printer: marked the 6:52 PM alert a false alarm.");
+  expect(within(row).getByText("Changed from Discord")).toBeTruthy();
+  expect(within(row).getByRole("button", { name: "Undo" })).toBeTruthy();
+});
+
 it("offers Undo on a change and sends it from the web", async () => {
   const change = entry({
     kind: "device_changed",

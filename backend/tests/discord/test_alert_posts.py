@@ -4,6 +4,7 @@ channel, with the content of R11 to R13 and an Open in Outpost link (R10)."""
 import httpx
 from sqlalchemy.orm import sessionmaker
 
+from app.discord.actions import REVIEW_POINTER
 from app.discord.bot import deliver_pending
 from app.discord.models import DiscordConnection
 from tests.network.conftest import at, check, configure, device_for, host
@@ -97,7 +98,8 @@ def test_a_new_device_alert_gives_maker_name_address_and_first_seen(db, discord_
         ("Hardware address", PLUG),
         ("First seen", "Today, 12:01 PM"),
     ]
-    assert "footer" not in e
+    # Merging is not offered in Discord; the alert points to Review (PRD-0002 R31).
+    assert e["footer"] == {"text": REVIEW_POINTER}
     assert link(body) == f"{WEB_URL}/devices/{device_for(db, PLUG).id}"
 
 

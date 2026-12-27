@@ -222,7 +222,12 @@ def _since(entry: Activity, fallback: datetime) -> datetime:
 
 
 def _render_alert(
-    session: Session, choices: render.Choices, alert: Alert, now: datetime, edit: bool
+    session: Session,
+    choices: render.Choices,
+    alert: Alert,
+    now: datetime,
+    edit: bool,
+    account: str | None,
 ) -> Payload:
     if alert.kind == "test":
         return render.send_test_message(choices)
@@ -231,6 +236,13 @@ def _render_alert(
     if entry is None or device is None:
         raise Gone
     name = _name(device)
+    # Imported here: `actions` needs `app.network.undo`, which imports the monitor's checks,
+    # which import this module.
+    from app.discord.actions import alert_actions
+
+    def actions(outage_over: bool = False) -> render.Actions:
+        return alert_actions(session, alert, device, account, now, outage_over=outage_over)
+
     if alert.kind == "down":
         stopped_at = _since(entry, alert.changed_at)
         outage = session.scalar(
@@ -251,6 +263,7 @@ def _render_alert(
                 back_at=outage.ended_at,
                 now=now,
                 text=alert.text,
+                actions=actions(outage_over=True),
             )
         downs = session.scalar(
             select(func.count())
@@ -268,6 +281,7 @@ def _render_alert(
             stopped_at=stopped_at,
             downs_in_7_days=max(1, downs or 0),
             now=now,
+            actions=actions(),
         )
     if alert.kind == "up":
         back_at = _since(entry, entry.at)
@@ -307,10 +321,15 @@ def _render_alert(
             is_private=address.is_private,
             first_seen_at=device.first_seen_at,
             now=now,
+            actions=actions(),
         )
     if alert.kind == "repeated":
-        return render.repeated_alert(choices, name=name, device_id=device.id, text=alert.text)
-    return render.rejoin_alert(choices, name=name, device_id=device.id, text=alert.text)
+        return render.repeated_alert(
+            choices, name=name, device_id=device.id, text=alert.text, actions=actions()
+        )
+    return render.rejoin_alert(
+        choices, name=name, device_id=device.id, text=alert.text, actions=actions()
+    )
 
 
 def caught_up_lines(session: Session, catch_up: DiscordMessage) -> list[tuple[datetime, str, str]]:
@@ -388,7 +407,7 @@ def render_row(
         alert = session.get(Alert, row.alert_id) if row.alert_id else None
         if alert is None:
             raise Gone
-        return _render_alert(session, choices, alert, now, edit)
+        return _render_alert(session, choices, alert, now, edit, connection.account_name)
     if row.kind == "restart_summary":
         message = session.get(ChatMessage, row.chat_message_id) if row.chat_message_id else None
         if message is None:

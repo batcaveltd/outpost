@@ -40,7 +40,6 @@ from app.network.devices import (
     DeviceUpdate,
     MuteRequest,
     Overview,
-    Source,
     list_devices,
     mute_device,
     read_device,
@@ -275,7 +274,8 @@ class UndoRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # Where Chris pressed Undo: its Activity entry (web) or the change's message in chat.
-    source: Source = "web"
+    # Discord's Undo arrives over the Gateway, never through this route.
+    source: Literal["web", "chat"] = "web"
 
 
 @router.post("/activity/{activity_id}/undo")
@@ -326,7 +326,7 @@ def get_measures(session: Session = Depends(get_session)) -> Measures:
 @router.post("/alerts/{alert_id}/false-alarm")
 def post_false_alarm(alert_id: UUID, session: Session = Depends(get_session)) -> AlertRead:
     try:
-        return mark_false_alarm(session, alert_id, datetime.now(UTC))
+        return mark_false_alarm(session, alert_id, datetime.now(UTC), "web")
     except AlertNotFound as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such alert") from error
     except AlertNotSent as error:

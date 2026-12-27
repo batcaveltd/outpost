@@ -67,6 +67,16 @@ def test_the_dev_seed_shows_the_printers_alert_as_posted_to_discord(db):
     assert (outcome.status, outcome.mentioned) == ("posted", True)
 
 
+def test_the_dev_seed_mutes_the_printer_from_its_discord_button_once(db):
+    now = datetime(2026, 12, 23, tzinfo=UTC)
+    seed(db, now)
+    assert seed(db, now) is False
+
+    [change] = db.scalars(select(Activity).where(Activity.source == "discord")).all()
+    alert = db.get_one(Alert, change.alert_id)
+    assert (change.kind, alert.kind) == ("device_muted", "down")
+
+
 def test_the_dev_seed_leaves_discord_alone_with_the_real_client(db):
     from app.discord.connection import read_state
 

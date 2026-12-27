@@ -4,9 +4,9 @@ Idempotent: running it again changes nothing. `outpost-dev` is a dev fixture, no
 It sets the dev password, confirms the mock range, adds the mock devices that are kept
 or marked Not recognized, and adds Activity history with an alert and a restart summary
 (written while no web or chat change exists), and connects the fake Discord when no
-connection exists. The two New devices in
-`dev/fake_network.json` are left for the monitor's fake scanner to find, as it would on a
-real network.
+connection exists, with the printer's alert posted and muted from its Discord button. The
+two New devices in `dev/fake_network.json` are left for the monitor's fake scanner to find,
+as it would on a real network.
 """
 
 import json
@@ -27,6 +27,7 @@ from app.discord.client import FakeDiscordClient
 from app.discord.models import DiscordConnection, DiscordMessage
 from app.network.alerts import clock
 from app.network.checks import monitor_state
+from app.network.devices import mute_device
 from app.network.models import (
     Activity,
     Address,
@@ -172,8 +173,30 @@ def seed(session: Session, now: datetime, discord: bool = True) -> bool:
         wrote = True
     if discord and not session.scalar(select(exists().where(DiscordMessage.kind == "alert"))):
         wrote = _seed_posted_alert(session) or wrote
+    if discord and not session.scalar(select(exists().where(Activity.source == "discord"))):
+        wrote = _seed_discord_change(session) or wrote
     session.flush()
     return wrote
+
+
+def _seed_discord_change(session: Session) -> bool:
+    """Mute 1 hour, pressed on the printer's Down alert in Discord two minutes after it was
+    sent, so Activity shows Changed from Discord and chat shows the alert as handled."""
+    session.flush()
+    row = session.scalar(
+        select(DiscordMessage)
+        .where(DiscordMessage.kind == "alert", DiscordMessage.status == "posted")
+        .order_by(DiscordMessage.id.desc())
+        .limit(1)
+    )
+    alert = session.get(Alert, row.alert_id) if row is not None and row.alert_id else None
+    entry = session.get(Activity, alert.activity_id) if alert and alert.activity_id else None
+    if alert is None or alert.sent_at is None or entry is None or entry.device_id is None:
+        return False
+    mute_device(
+        session, entry.device_id, 60, alert.sent_at + timedelta(minutes=2), "discord", alert.id
+    )
+    return True
 
 
 def _seed_discord(session: Session, now: datetime) -> None:

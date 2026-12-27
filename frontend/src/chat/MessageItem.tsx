@@ -21,7 +21,7 @@ export function MessageItem({ message, onChanged, onPick, onUndo }: Props) {
         {mine ? "You" : "Outpost"}, {stamp(message.at)}
       </div>
       {message.kind === "alert" ? (
-        <AlertCard text={message.text} alert={message.alert} onChanged={onChanged} />
+        <AlertCard text={message.text} alert={message.alert} onChanged={onChanged} onUndo={onUndo} />
       ) : (
         <div className="bubble">
           {message.text}

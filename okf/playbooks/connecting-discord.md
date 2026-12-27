@@ -1,7 +1,7 @@
 ---
 type: Playbook
 title: Connecting Discord
-description: How do I create the Discord bot Outpost connects as, invite it to my server limited to one channel, connect it from the Discord card in Settings, and check by hand against a real server that connecting, linking, replacing, disconnecting, alerts in the channel (mentions, quiet hours, hidden addresses, Send test), the edited Down message with its Up reply, and holding and catching up alerts while Discord is unreachable work?
+description: How do I create the Discord bot Outpost connects as, invite it to my server limited to one channel, connect it from the Discord card in Settings, and check by hand against a real server that connecting, linking, replacing, disconnecting, alerts in the channel (mentions, quiet hours, hidden addresses, Send test), the edited Down message with its Up reply, holding and catching up alerts while Discord is unreachable, and the buttons on alerts (Mute, False alarm, Name and keep with its form, Not recognized, Undo, presses by others) work?
 tags: [playbook, discord, settings]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-27T18:00:00Z' }
 status: draft
@@ -10,7 +10,8 @@ stale_after: '2027-06-30T00:00:00Z'
 
 Outpost connects to Discord as a bot that you create. Its token is the connection secret
 (PRD-0002 R3). Outpost only calls out to Discord; nothing in Discord calls into Outpost, so
-the web interface stays on the home network (R8).
+the web interface stays on the home network (R8). Button presses arrive on the Gateway
+websocket that the `discord` service opens out to Discord.
 
 # Create the bot
 
@@ -19,7 +20,8 @@ the web interface stays on the home network (R8).
 2. Under **Bot**, choose **Reset Token** and copy the token. This is the connection secret.
    Discord shows it once.
 3. Under **Bot → Privileged Gateway Intents**, turn on **Message Content Intent**. Chat in
-   the channel (work order E) reads your messages without a mention and needs it. Leave
+   the channel (work order E) reads your messages without a mention and needs it, and the
+   Gateway that carries button presses refuses to connect without it. Leave
    **Server Members Intent** off: linking your account uses a one-time code instead.
 4. Turn off **Public Bot**, so only you can add it to servers.
 
@@ -111,4 +113,28 @@ Connect again first. `docker compose logs -f discord` shows what the service pos
    you (no notification during quiet hours), followed by an outage message for any device
    still down. The notice goes away and Activity has a Discord could not be reached entry.
 
-Later work orders extend this check with buttons, chat and the daily summary.
+## Buttons (work order D)
+
+`docker compose logs -f discord` shows the Gateway connecting; "Discord closed the Gateway
+(4014): check the intents" means Message Content Intent is off in the Developer Portal.
+
+1. Make a watched device go Down. Press **Mute 1 hour**: the message now reads "Muted until …
+   by <you>", and the button reads **Unmute**. Press **Unmute**: **Mute 1 hour** is back.
+2. Press **False alarm**: the message says "Marked as a false alarm. Changed by <you> from
+   Discord at …" with **Undo**; Settings' false-alarm figure goes up by one. Press **Undo**:
+   **False alarm** is back and the figure drops.
+3. Connect a new device. The message has **Name and keep**, **Not recognized** and the line
+   pointing to Review. Press **Name and keep**: a form asks for a name and Watch it. Check that
+   Watch it shows as a choice (Discord's Label component); if Discord shows the form without
+   it or refuses it, record that here: the fallback is a yes or no text field (PLAN-0002
+   Risks). Submit: the title reads "Kept as <name>. Not watched." with **Undo**.
+4. From another Discord account in the channel, press any button: only that account sees
+   "Only the owner of this Outpost can change things from Discord", and nothing changes.
+5. Keep a New device in Outpost's Review, then press **Name and keep** on its Discord alert:
+   a private answer says it was already kept, and the message is edited to show it kept.
+6. In Outpost, Activity tags each of these "Changed from Discord" with Undo, and the alert in
+   chat says "… Changed from Discord at …".
+7. Restart the `discord` service while a Down alert is showing, then press a button: it still
+   works (the Gateway reconnects).
+
+Later work orders extend this check with chat and the daily summary.

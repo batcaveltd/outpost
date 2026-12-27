@@ -12,11 +12,15 @@ long and tries the same row again (it does not drop it). When Discord does not a
 opens an unreachable period, which holds what waits. Nothing is posted while Discord is not
 connected.
 
+Beside the loop, a thread keeps the Gateway open (`app.discord.gateway`) and hands each
+button press to `app.discord.interactions` (PLAN-0002 work order D).
+
 The compose health check reads a heartbeat file with `--healthcheck`.
 """
 
 import logging
 import sys
+import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -25,15 +29,17 @@ from pathlib import Path
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import engine
-from app.discord import unreachable
+from app.discord import gateway, unreachable
 from app.discord.client import (
     DiscordClient,
     DiscordRateLimited,
     DiscordUnreachable,
     default_client,
 )
-from app.discord.outbox import deliver_next, edit_next
+from app.discord.interactions import dispatcher
+from app.discord.outbox import connected, deliver_next, edit_next
 
 log = logging.getLogger("app.discord.bot")
 
@@ -104,6 +110,31 @@ def run_pass(sessions: Sessions, client: DiscordClient, clock: Clock, sleep: Sle
     edit_pending(sessions, client, clock, sleep)
 
 
+def gateway_token(sessions: Sessions) -> str | None:
+    """The secret to open the Gateway with: set once Discord is connected, else None. The
+    fake client has no Gateway, so with it this is always None."""
+    if get_settings().discord_client == "fake":
+        return None
+    try:
+        with sessions() as session:
+            connection = connected(session)
+            return connection.bot_token if connection is not None else None
+    except SQLAlchemyError:
+        return None
+
+
+def start_gateway(sessions: Sessions, client: DiscordClient) -> threading.Thread:
+    """Read button presses on the Gateway in a thread beside the delivery loop (R23 to R30)."""
+    thread = threading.Thread(
+        target=gateway.run,
+        args=(lambda: gateway_token(sessions), dispatcher(sessions, client, utc_now)),
+        name="discord-gateway",
+        daemon=True,
+    )
+    thread.start()
+    return thread
+
+
 def run(heartbeat: Path = HEARTBEAT) -> None:
     logging.basicConfig(level=logging.INFO, format="discord: %(message)s")
     client = default_client()
@@ -111,6 +142,7 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
     def sessions() -> Session:
         return Session(engine())
 
+    start_gateway(sessions, client)
     log.info("started")
     while True:
         heartbeat.touch()

@@ -88,6 +88,11 @@ class DiscordClient(Protocol):
         deleted, and what `post_message` raises."""
         ...
 
+    def respond(self, interaction_id: str, interaction_token: str, payload: Payload) -> None:
+        """Answer a button press or form submission (Discord's interaction callback). The
+        interaction's own token authorizes it; the bot token is not sent."""
+        ...
+
 
 class HttpDiscordClient:
     def __init__(self, client: httpx.Client | None = None) -> None:
@@ -99,22 +104,16 @@ class HttpDiscordClient:
     def _request(
         self,
         method: str,
-        token: str,
+        token: str | None,
         path: str,
         params: dict[str, int] | None = None,
         body: Payload | None = None,
     ) -> object:
+        headers = {"User-Agent": "DiscordBot (outpost, 0.1)"}
+        if token is not None:
+            headers["Authorization"] = f"Bot {token}"
         try:
-            response = self.client.request(
-                method,
-                path,
-                params=params,
-                json=body,
-                headers={
-                    "Authorization": f"Bot {token}",
-                    "User-Agent": "DiscordBot (outpost, 0.1)",
-                },
-            )
+            response = self.client.request(method, path, params=params, json=body, headers=headers)
         except httpx.HTTPError as error:
             # The exception's text names the URL only; the header holding the token is not in it.
             log.warning("Discord could not be reached: %s", type(error).__name__)
@@ -128,6 +127,8 @@ class HttpDiscordClient:
         if response.is_error:
             log.warning("Discord answered %s for %s", response.status_code, path)
             raise DiscordUnreachable(f"Discord answered {response.status_code}")
+        if response.status_code == 204 or not response.content:
+            return None
         try:
             return response.json()
         except ValueError as error:
@@ -162,6 +163,10 @@ class HttpDiscordClient:
 
     def edit_message(self, token: str, channel_id: str, message_id: str, payload: Payload) -> None:
         self._request("PATCH", token, f"/channels/{channel_id}/messages/{message_id}", body=payload)
+
+    def respond(self, interaction_id: str, interaction_token: str, payload: Payload) -> None:
+        path = f"/interactions/{interaction_id}/{interaction_token}/callback"
+        self._request("POST", None, path, body=payload)
 
 
 def _retry_after(response: httpx.Response) -> float:
@@ -206,6 +211,8 @@ class FakeDiscordClient:
         self.posted: list[Payload] = []
         # What `edit_message` was asked to change: (message id, new body), oldest first.
         self.edited: list[tuple[str, Payload]] = []
+        # What `respond` was asked to answer: (interaction id, body), oldest first.
+        self.responses: list[tuple[str, Payload]] = []
 
     def _check(self, token: str) -> None:
         if token != self.SECRET:
@@ -251,6 +258,13 @@ class FakeDiscordClient:
         self.edited.append((message_id, payload))
         del self.edited[:-100]
         log.info("fake Discord: edited message %s in #%s", message_id, self.CHANNEL.name)
+
+    def respond(self, interaction_id: str, interaction_token: str, payload: Payload) -> None:
+        """Log the answer instead of sending it. The fake has no Gateway, so this is only
+        reached when a test or a script hands an interaction to the handler."""
+        self.responses.append((interaction_id, payload))
+        del self.responses[:-100]
+        log.info("fake Discord: answered interaction %s", interaction_id)
 
 
 def default_client() -> DiscordClient:
