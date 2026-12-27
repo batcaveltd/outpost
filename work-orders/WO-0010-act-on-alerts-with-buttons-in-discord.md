@@ -2,7 +2,7 @@
 type: Work Order
 id: WO-0010
 title: Act on alerts with buttons in Discord
-status: in_review
+status: proven
 branch: wo/0010-act-on-alerts-with-buttons-in-discord
 kind: feature
 prd: PRD-0002
