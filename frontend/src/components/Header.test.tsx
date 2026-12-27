@@ -21,6 +21,14 @@ function renderAt(path: string, onSignOut = () => {}) {
   );
 }
 
+it("shows the logo beside the name, without announcing the name twice", () => {
+  renderAt("/");
+  const brand = screen.getByText("Outpost");
+  const logo = brand.querySelector("img");
+  expect(logo?.getAttribute("src")).toBe("/icon-192.png");
+  expect(logo?.getAttribute("alt")).toBe("");
+});
+
 it("names Network as the current module", () => {
   renderAt("/");
   const header = screen.getByRole("banner");

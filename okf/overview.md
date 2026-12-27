@@ -27,7 +27,7 @@ behind a single password. Network is its first and only module (PRD-0001).
 | `backend/migrations/versions/` | Alembic migrations, one per schema change |
 | `frontend/src/api/` | The only code that calls `fetch` |
 | `frontend/src/components/`, `frontend/src/pages/` | `Header`, `ChangePassword`; `SignIn`, `SetPassword`, `Overview`, `Settings` |
-| `frontend/src/theme.css` | Mock colours, light and dark |
+| `frontend/src/theme.css` | Mock colours, light and dark; dark unless light mode is chosen in Settings |
 
 See [architecture](/architecture.md) and [data model](/data-model.md).
 

@@ -1,6 +1,6 @@
 /* Colours and shapes from the PRD-0001 mocks, light and dark. */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
   --bg: light-dark(#f6f5f2, #15171a);
   --surface: light-dark(#ffffff, #1e2126);
   --text: light-dark(#1c1e21, #e8e6e1);
@@ -14,6 +14,8 @@
   font-family: system-ui, sans-serif;
   line-height: 1.5;
 }
+/* Dark unless light mode is chosen in Settings (theme.ts); the device setting is not used. */
+:root[data-theme="light"] { color-scheme: light; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
 a { color: var(--accent); text-decoration: none; }
@@ -22,7 +24,9 @@ header.top {
   display: flex; align-items: center; gap: 20px; padding: 12px 24px;
   background: var(--surface); border-bottom: 1px solid var(--border);
 }
-.brand { font-weight: 700; font-size: 16px; letter-spacing: .2px; }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; letter-spacing: .2px; }
+.logo { display: block; flex: none; }
+main.gate .logo { margin-bottom: 12px; }
 .module { border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font-size: 13px; color: var(--muted); }
 .module b { color: var(--text); font-weight: 600; }
 nav.main { display: flex; gap: 4px; }

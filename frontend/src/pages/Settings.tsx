@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { ApiError, getSettings, messageOf, type NetworkSettings, saveSettings, type SettingsUpdate } from "../api";
+import { Appearance } from "../components/Appearance";
 import { ChangePassword } from "../components/ChangePassword";
 import { SendTest } from "../components/SendTest";
 import { Measures } from "./Measures";
@@ -325,6 +326,7 @@ export function Settings() {
           {save.kind === "saving" ? "Saving…" : "Save settings"}
         </button>
       </form>
+      <Appearance />
       <Measures />
       <section className="card" aria-labelledby="s-sign-in">
         <h2 id="s-sign-in">Sign-in</h2>
