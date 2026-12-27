@@ -137,4 +137,10 @@ Connect again first. `docker compose logs -f discord` shows what the service pos
 7. Restart the `discord` service while a Down alert is showing, then press a button: it still
    works (the Gateway reconnects).
 
-Later work orders extend this check with chat and the daily summary.
+## Chat in the channel (work order E)
+
+Follow the table in [Chat and the local model](chat-and-the-local-model.md#chat-in-the-discord-channel).
+It needs the model pulled and Message Content Intent on, since Outpost reads every message
+the linked account posts.
+
+Work order F extends this check with the daily summary.

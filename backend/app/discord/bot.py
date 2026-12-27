@@ -13,7 +13,8 @@ opens an unreachable period, which holds what waits. Nothing is posted while Dis
 connected.
 
 Beside the loop, a thread keeps the Gateway open (`app.discord.gateway`) and hands each
-button press to `app.discord.interactions` (PLAN-0002 work order D).
+button press to `app.discord.interactions` (PLAN-0002 work order D), and each message in the
+channel to `app.discord.channel_chat` on a worker thread (work order E).
 
 The compose health check reads a heartbeat file with `--healthcheck`.
 """
@@ -23,12 +24,14 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.chat.model import default_model
 from app.config import get_settings
 from app.db import engine
 from app.discord import gateway, unreachable
@@ -124,10 +127,16 @@ def gateway_token(sessions: Sessions) -> str | None:
 
 
 def start_gateway(sessions: Sessions, client: DiscordClient) -> threading.Thread:
-    """Read button presses on the Gateway in a thread beside the delivery loop (R23 to R30)."""
+    """Read button presses and channel messages on the Gateway in a thread beside the
+    delivery loop (R23 to R30, R32). Messages are answered one at a time on a worker of
+    their own, so a slow model does not stop the Gateway's heartbeat."""
+    chat = ThreadPoolExecutor(max_workers=1, thread_name_prefix="discord-chat")
     thread = threading.Thread(
         target=gateway.run,
-        args=(lambda: gateway_token(sessions), dispatcher(sessions, client, utc_now)),
+        args=(
+            lambda: gateway_token(sessions),
+            dispatcher(sessions, client, utc_now, model=default_model, later=chat.submit),
+        ),
         name="discord-gateway",
         daemon=True,
     )

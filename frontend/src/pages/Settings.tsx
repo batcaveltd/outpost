@@ -397,8 +397,9 @@ export function Settings() {
               </label>
             </div>
             <p className="small muted">
-              To answer you, chat sends your question and the device and activity records it needs to a language
-              model that runs on this machine. With chat off, every screen and action here still works.
+              Chat answers here and in the Discord channel, with the language model that runs on this machine.
+              Questions and answers in Discord pass through Discord. With chat off, alerts, buttons and the daily
+              summary still work.
             </p>
           </section>
         </div>

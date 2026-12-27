@@ -374,3 +374,141 @@ def quiet_summary(
         color=GREEN,
         link="/activity",
     )
+
+
+# --- Chat in the channel (R32 to R41) --------------------------------------------------------
+
+# Discord's limit on a message's text.
+CONTENT_MAX = 2000
+# Discord allows five rows of five buttons; the last place is Open in Outpost.
+BUTTONS_MAX = 24
+ROW_MAX = 5
+
+_LABELS = {
+    "name": "Name",
+    "notes": "Notes",
+    "review_state": "Review",
+    "watched": "Alerts",
+    "down_after_minutes": "Down after",
+    "muted_until": "Muted until",
+    "false_alarm_at": "False alarm",
+}
+_REVIEW = {"new": "New", "kept": "Kept", "not_recognized": "Not recognized"}
+
+
+def _when(value: object, now: datetime) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return clock_on(datetime.fromisoformat(value), now)
+    except ValueError:
+        return value
+
+
+def value_words(field: str, value: object, now: datetime) -> str:
+    """A changed value as chat in Outpost shows it: Watched, 10 minutes, Dec 24, 6:49 PM."""
+    if field == "watched":
+        return "Watched" if value is True else "Not watched"
+    if field == "review_state":
+        return _REVIEW.get(value, value) if isinstance(value, str) else "none"
+    if field == "down_after_minutes":
+        if isinstance(value, int) and not isinstance(value, bool):
+            return f"{value} minute" if value == 1 else f"{value} minutes"
+        return "the default"
+    if field == "muted_until":
+        return _when(value, now) or "not muted"
+    if field == "false_alarm_at":
+        at = _when(value, now)
+        return f"marked {at}" if at else "not marked"
+    if value is None or value == "":
+        return "none"
+    return str(value)
+
+
+@dataclass(frozen=True)
+class ChatChange:
+    """One change a chat answer made (R36): the device, and each value it set as
+    (field, before, after)."""
+
+    device_name: str | None
+    values: Sequence[tuple[str, object, object]]
+
+
+@dataclass(frozen=True)
+class ChatSource:
+    """A record an answer came from (R35), linked in Outpost."""
+
+    label: str
+    link: str
+
+
+def chat_reply(
+    choices: Choices,
+    *,
+    text: str,
+    now: datetime,
+    sources: Sequence[ChatSource] = (),
+    changes: Sequence[ChatChange] = (),
+    buttons: Sequence[Button] = (),
+    lines: Sequence[str] = (),
+    link: str | None = None,
+) -> Payload:
+    """An answer in the channel: the answer's words, then each value a change set, before and
+    after (R36), and the records it came from as links (R35); its buttons are Undo, or one per
+    matching device and Neither (R37). Open in Outpost goes to `link` when there is one."""
+    scrub = (lambda words: words) if choices.show_addresses else hide_addresses
+    described: list[str] = []
+    several = len({c.device_name for c in changes}) > 1
+    for change in changes:
+        if several:
+            described.append(f"**{change.device_name or 'Unnamed device'}**")
+        for field, before, after in change.values:
+            label = _LABELS.get(field, field.replace("_", " "))
+            described.append(
+                f"{label}: ~~{value_words(field, before, now)}~~ to "
+                f"**{value_words(field, after, now)}**"
+            )
+    if sources:
+        named = ", ".join(f"[{s.label}]({choices.web_url}{s.link})" for s in sources)
+        described.append(f"From: {named}.")
+    embeds: list[dict[str, object]] = []
+    if described or lines:
+        embed: dict[str, object] = {"color": GREY}
+        if described:
+            embed["description"] = scrub("\n".join(described))
+        if lines:
+            embed["footer"] = {"text": scrub("\n".join(lines))}
+        embeds.append(embed)
+    every: list[dict[str, object]] = [
+        {
+            "type": BUTTON,
+            "style": PRIMARY_BUTTON if b.primary else SECONDARY_BUTTON,
+            "label": scrub(b.label)[:80],
+            "custom_id": b.custom_id,
+        }
+        for b in buttons[:BUTTONS_MAX]
+    ]
+    if link is not None:
+        every.append(
+            {
+                "type": BUTTON,
+                "style": LINK_BUTTON,
+                "label": "Open in Outpost",
+                "url": f"{choices.web_url}{link}",
+            }
+        )
+    return {
+        "content": scrub(text)[:CONTENT_MAX],
+        "embeds": embeds,
+        "allowed_mentions": {"parse": []},
+        "components": [
+            {"type": ACTION_ROW, "components": every[start : start + ROW_MAX]}
+            for start in range(0, len(every), ROW_MAX)
+        ],
+    }
+
+
+def chat_notice(text: str) -> Payload:
+    """A fixed reply that is not part of the chat history: chat is off (R41), or the model
+    did not answer (R40)."""
+    return {"content": text, "embeds": [], "allowed_mentions": {"parse": []}, "components": []}

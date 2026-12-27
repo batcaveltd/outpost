@@ -1,6 +1,6 @@
 """The Discord module's records. Migration `0009` creates `network_discord_connection`, `0010`
-`network_discord_messages` and `0011` `network_discord_unreachable_periods`; the invariants
-below are mirrored there."""
+`network_discord_messages` and `0011` `network_discord_unreachable_periods`; `0013` adds the
+chat kinds. The invariants below are mirrored there."""
 
 import uuid
 from datetime import datetime
@@ -27,8 +27,22 @@ from app.db import Base
 # What a Discord message is about. `alert` and `test` carry an alert; `restart_summary` the
 # chat message it repeats; `no_data` the period; `quiet_summary` lists the alerts posted
 # without a notification during quiet hours (R16); `catch_up` lists the messages held while
-# Discord could not be reached (R48).
-MESSAGE_KINDS = ("alert", "test", "restart_summary", "no_data", "quiet_summary", "catch_up")
+# Discord could not be reached (R48); `chat_reply` the answer (a chat message) to a question
+# asked in the channel (R32); `chat_notice` a fixed reply kept only in `body`: chat is off or
+# the model did not answer (R40, R41).
+MESSAGE_KINDS = (
+    "alert",
+    "test",
+    "restart_summary",
+    "no_data",
+    "quiet_summary",
+    "catch_up",
+    "chat_reply",
+    "chat_notice",
+)
+# Rows that answer the owner in the channel. They are posted whatever the alerts switch says
+# and are not held while Discord cannot be reached.
+CHAT_KINDS = ("chat_reply", "chat_notice")
 # `held`: queued while Discord could not be reached; `caught_up`: listed in the catch-up.
 MESSAGE_STATUSES = ("pending", "posted", "held", "caught_up", "failed", "skipped")
 
@@ -109,8 +123,11 @@ class DiscordMessage(Base):
             name="network_discord_messages_alert",
         ),
         CheckConstraint(
-            "(kind = 'restart_summary') = (chat_message_id IS NOT NULL)",
+            "(kind IN ('restart_summary', 'chat_reply')) = (chat_message_id IS NOT NULL)",
             name="network_discord_messages_chat_message",
+        ),
+        CheckConstraint(
+            "(kind = 'chat_notice') = (body IS NOT NULL)", name="network_discord_messages_body"
         ),
         CheckConstraint(
             "(kind = 'no_data') = (no_data_period_id IS NOT NULL)",
@@ -182,6 +199,10 @@ class DiscordMessage(Base):
     queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A `chat_notice`'s text.
+    body: Mapped[str | None] = mapped_column(Text)
+    # The Discord id of the owner's message a chat reply answers.
+    in_reply_to: Mapped[str | None] = mapped_column(String(32))
     # Why it was not posted, in words Activity and Settings can show.
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

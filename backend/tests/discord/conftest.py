@@ -311,3 +311,64 @@ def discord_on(
     """A confirmed range, the ntfy stub, and Discord connected to #network with its defaults."""
     connect_in_db(confirmed, discord_api, T0)
     return channel
+
+
+# --- Chat in the channel ---------------------------------------------------------------------
+
+DIRECT = "511"
+BOT = {"id": "611", "username": "outpost", "global_name": None, "bot": True}
+
+
+def said(
+    content: str,
+    *,
+    user: dict[str, object] = CHRIS,
+    channel_id: str = NETWORK,
+    guild_id: str | None = HOME,
+    message_id: str = "880000000000000001",
+) -> dict[str, object]:
+    """A decoded MESSAGE_CREATE: `user` posted `content` in a channel (a server channel when
+    `guild_id` is set, a direct message when it is None)."""
+    message: dict[str, object] = {
+        "id": message_id,
+        "type": 0,
+        "channel_id": channel_id,
+        "author": user,
+        "content": content,
+    }
+    if guild_id is not None:
+        message["guild_id"] = guild_id
+    return message
+
+
+def chat_reply_row(db: Session) -> DiscordMessage:
+    """The latest chat answer posted in the channel."""
+    db.flush()
+    return db.scalars(
+        select(DiscordMessage)
+        .where(DiscordMessage.kind == "chat_reply", DiscordMessage.status == "posted")
+        .order_by(DiscordMessage.id.desc())
+        .limit(1)
+    ).one()
+
+
+def all_buttons(body: dict[str, object]) -> list[dict[str, object]]:
+    """Every button of a message, row after row."""
+    return [b for row in body["components"] for b in row["components"]]
+
+
+def labels(body: dict[str, object]) -> list[str]:
+    return [str(b["label"]) for b in all_buttons(body)]
+
+
+def press_chat(db: Session, body: dict[str, object], label: str, at: datetime) -> dict[str, object]:
+    """Press the button labelled `label` on `body`, the latest chat answer posted in the
+    channel, and return Outpost's answer."""
+    from app.discord.interactions import handle
+
+    row = chat_reply_row(db)
+    [found] = [b for b in all_buttons(body) if b["label"] == label]
+    answer = handle(db, interaction(row.discord_message_id, str(found["custom_id"])), at)
+    assert answer is not None
+    db.flush()
+    return answer

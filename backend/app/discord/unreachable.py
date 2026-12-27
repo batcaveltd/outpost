@@ -23,7 +23,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.discord.client import DiscordClient, DiscordError, DiscordRateLimited, DiscordUnreachable
-from app.discord.models import DiscordMessage, DiscordUnreachablePeriod
+from app.discord.models import CHAT_KINDS, DiscordMessage, DiscordUnreachablePeriod
 from app.discord.outbox import NOT_CONNECTED, connected, mentions, open_period
 from app.network.models import Activity, Alert, Device, StatePeriod
 from app.network.settings import read_settings
@@ -42,10 +42,14 @@ def unreachable_since(session: Session) -> datetime | None:
 
 def _hold_pending(session: Session, period: DiscordUnreachablePeriod) -> None:
     # A catch-up not yet posted stays pending: it reports its own period, and is posted
-    # before the next one.
+    # before the next one. A chat answer stays pending too: it is posted once Discord
+    # answers, not listed in the catch-up.
     session.execute(
         update(DiscordMessage)
-        .where(DiscordMessage.status == "pending", DiscordMessage.kind != "catch_up")
+        .where(
+            DiscordMessage.status == "pending",
+            DiscordMessage.kind.not_in(("catch_up", *CHAT_KINDS)),
+        )
         .values(status="held", unreachable_period_id=period.id)
     )
     session.flush()
