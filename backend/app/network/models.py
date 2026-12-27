@@ -46,10 +46,13 @@ ACTIVITY_KINDS = (
     "device_rejoined",
     # Discord could not be reached for a while (PRD-0002 R54), migration 0011.
     "discord_unreachable",
+    # An alert marked a false alarm, undoable like a change (PRD-0002 R55), migration 0012.
+    "alert_false_alarm",
 )
 # `test` is Send test (R55), migration 0008; it belongs to no Activity entry.
 ALERT_KINDS = ("down", "up", "new_device", "rejoin", "repeated", "test")
-ACTIVITY_SOURCES = ("monitor", "web", "chat")
+# `discord`: a button pressed in the Discord channel (PRD-0002 R52), migration 0012.
+ACTIVITY_SOURCES = ("monitor", "web", "chat", "discord")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -260,6 +263,12 @@ class Activity(Base):
         ForeignKey(
             "network_activity.id", ondelete="SET NULL", name="network_activity_undoes_id_fkey"
         ),
+        index=True,
+    )
+    # The alert a change was made from: the alert whose Discord button made it, or the alert
+    # a false alarm marks (PRD-0002 R26, R52), migration 0012.
+    alert_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("network_alerts.id", ondelete="SET NULL", name="network_activity_alert_id_fkey"),
         index=True,
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

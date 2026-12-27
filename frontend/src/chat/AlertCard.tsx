@@ -1,14 +1,22 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { type ChatAlert, markFalseAlarm, messageOf, muteDevice } from "../api";
+import { clock } from "../format";
 
-type Props = { text: string; alert: ChatAlert | null; onChanged: () => void };
+type Props = {
+  text: string;
+  alert: ChatAlert | null;
+  onChanged: () => void;
+  /** Undo a change made from the alert's Discord buttons (PRD-0002 R52). */
+  onUndo?: (activityId: string) => Promise<void>;
+};
 
 const MARK: Record<string, string> = { new_device: " newd", rejoin: " newd", up: " okd" };
 
 /** An alert in chat (R42), with a link to the device and, for Down, the three actions (R53).
+ * An alert handled from Discord says what changed and when, with Undo (PRD-0002 R52).
  * A test alert (R55) has no actions: it is about no device and cannot be a false alarm. */
-export function AlertCard({ text, alert, onChanged }: Props) {
+export function AlertCard({ text, alert, onChanged, onUndo }: Props) {
   const [note, setNote] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,6 +40,7 @@ export function AlertCard({ text, alert, onChanged }: Props) {
 
   const deviceId = alert?.deviceId ?? null;
   const falseAlarm = alert?.falseAlarmAt !== null && alert?.falseAlarmAt !== undefined;
+  const handled = alert?.handled ?? null;
 
   return (
     <div className={`bubble alert${MARK[alert?.kind ?? ""] ?? ""}`}>
@@ -68,6 +77,23 @@ export function AlertCard({ text, alert, onChanged }: Props) {
             </button>
           )}
         </div>
+      )}
+      {handled && (
+        <p className="small muted handled">
+          {handled.text} Changed from Discord at {clock(handled.at)}.{" "}
+          {handled.undo.available && onUndo ? (
+            <button
+              type="button"
+              className="link"
+              disabled={busy}
+              onClick={() => run(() => onUndo(handled.activityId), "Undone.")}
+            >
+              Undo
+            </button>
+          ) : (
+            handled.undo.reason && handled.undo.reason !== "Undone." && <span>{handled.undo.reason}</span>
+          )}
+        </p>
       )}
       {note && !falseAlarm && (
         <p className="small muted" role="status">

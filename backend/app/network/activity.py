@@ -11,9 +11,11 @@ from sqlalchemy.orm import Session
 
 from app.chat.models import ChatMessage
 from app.discord.outcomes import DiscordOutcome, discord_outcomes
-from app.network.devices import get_device
+from app.network.checks import display_name
+from app.network.devices import Source, get_device, record_change
 from app.network.models import Activity, Alert, Device
 from app.network.undo import UndoState, undo_states
+from app.network.words import clock_on
 
 type ActivityFilter = Literal["all", "state", "new", "changes", "monitor"]
 
@@ -23,8 +25,8 @@ _FILTERS: dict[str, ColumnElement[bool]] = {
     # Down and up: every state change.
     "state": Activity.kind == "state_changed",
     "new": Activity.kind.in_(("device_new", "device_rejoined")),
-    # Changes Chris made, from the web or from chat (R57).
-    "changes": Activity.source.in_(("web", "chat")),
+    # Changes Chris made, from the web, chat or Discord (R57, PRD-0002 R52).
+    "changes": Activity.source.in_(("web", "chat", "discord")),
     "monitor": Activity.kind.in_(("no_data", "ip_changed")),
 }
 
@@ -169,8 +171,12 @@ def list_activity(
     return ActivityPage(entries=entries, total=total, has_more=offset + len(entries) < total)
 
 
-def mark_false_alarm(session: Session, alert_id: UUID, now: datetime) -> AlertRead:
-    """Mark a sent alert a false alarm (R59). Marking it again keeps the first time."""
+def mark_false_alarm(session: Session, alert_id: UUID, now: datetime, source: Source) -> AlertRead:
+    """Mark a sent alert a false alarm (R59, PRD-0002 R55). Marking it again keeps the first
+    time.
+
+    Whatever the source, marking writes an `alert_false_alarm` entry that Undo can take back
+    (PLAN-0002 Q5): it lists `false_alarm_at` before and after, and names the alert."""
     alert = session.get(Alert, alert_id)
     if alert is None:
         raise AlertNotFound
@@ -178,5 +184,22 @@ def mark_false_alarm(session: Session, alert_id: UUID, now: datetime) -> AlertRe
         raise AlertNotSent
     if alert.false_alarm_at is None:
         alert.false_alarm_at = now
-        session.flush()
+        entry = session.get(Activity, alert.activity_id) if alert.activity_id else None
+        device = session.get(Device, entry.device_id) if entry and entry.device_id else None
+        what = f"the {clock_on(alert.sent_at, now)} alert"
+        record_change(
+            session,
+            device,
+            "alert_false_alarm",
+            (
+                f"{display_name(device)}: marked {what} a false alarm."
+                if device is not None
+                else f"Marked {what} a false alarm."
+            ),
+            {"false_alarm_at": None},
+            {"false_alarm_at": now.isoformat()},
+            now,
+            source,
+            alert.id,
+        )
     return alert_read(alert, discord_outcomes(session, [alert.id]).get(alert.id))

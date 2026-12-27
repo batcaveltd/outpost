@@ -11,6 +11,7 @@ function isState(value: string | null): value is DeviceState {
 export function ActivityWhat({ entry }: { entry: ActivityEntry }) {
   if (entry.source === "web") return <span className="tag plain">Changed in web</span>;
   if (entry.source === "chat") return <span className="tag plain">Changed from chat</span>;
+  if (entry.source === "discord") return <span className="tag plain">Changed from Discord</span>;
   if (entry.kind === "device_new") return <StateBadge state="new" />;
   if (entry.kind === "device_rejoined") return <StateBadge state="not_recognized" />;
   if (entry.kind === "state_changed" && isState(entry.state)) return <StateBadge state={entry.state} />;

@@ -1,6 +1,7 @@
 # Update Log
 
 ## 2026-12-27
+* **WO-0010**: Added buttons in Discord (the Gateway, rendering, handling, `handled` in chat) and undoable false alarms to [architecture](architecture.md); migration `0012` (source `discord`, kind `alert_false_alarm`, `network_activity.alert_id`) to [data model](data-model.md); the buttons check to [Connecting Discord](playbooks/connecting-discord.md).
 * **WO-0009**: Added one message per outage, the unreachable period and the catch-up, and each alert's Discord outcome in Activity to [architecture](architecture.md); migration `0011` (`network_discord_unreachable_periods`, the `catch_up` kind, the `discord_unreachable` Activity kind) to [data model](data-model.md); the outage and unreachable check to [Connecting Discord](playbooks/connecting-discord.md).
 * **WO-0008**: Added alerts in Discord, the `discord` service and the three Send test results to [architecture](architecture.md); migration `0010` (`network_discord_messages`) and the Discord settings keys to [data model](data-model.md); the alerts check to [Connecting Discord](playbooks/connecting-discord.md). Added the learning [pytest collects app code whose name starts with test](learnings/pytest-collects-imported-test-names.md).
 * **WO-0007**: Added the Discord connection to [architecture](architecture.md) and migration `0009` (`network_discord_connection`) to [data model](data-model.md). Added the playbook [Connecting Discord](playbooks/connecting-discord.md).

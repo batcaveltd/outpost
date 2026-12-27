@@ -21,7 +21,16 @@ export type MatchDevice = { id: string; name: string | null; ipAddress: string |
 
 export type ChatMatches = { query: string; devices: MatchDevice[]; picked: string | null };
 
-export type ChatAlert = { id: string; kind: string; deviceId: string | null; falseAlarmAt: string | null };
+/** The latest change made from the alert's buttons in Discord (PRD-0002 R52). */
+export type AlertHandled = { activityId: string; at: string; text: string; undo: UndoState };
+
+export type ChatAlert = {
+  id: string;
+  kind: string;
+  deviceId: string | null;
+  falseAlarmAt: string | null;
+  handled: AlertHandled | null;
+};
 
 export type ChatMessage = {
   id: string;
@@ -80,6 +89,18 @@ function parseAlert(value: unknown): ChatAlert | null {
     kind: str(o, "kind"),
     deviceId: strOrNull(o, "device_id"),
     falseAlarmAt: strOrNull(o, "false_alarm_at"),
+    handled: parseHandled(o.handled),
+  };
+}
+
+function parseHandled(value: unknown): AlertHandled | null {
+  if (value === null || value === undefined) return null;
+  const o = rec(value, "handled");
+  return {
+    activityId: str(o, "activity_id"),
+    at: str(o, "at"),
+    text: str(o, "text"),
+    undo: parseUndo(rec(o.undo, "undo")),
   };
 }
 

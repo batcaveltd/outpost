@@ -5,7 +5,7 @@ edit and no reply (R22)."""
 
 from tests.network.conftest import at, check, device_for, host
 
-from .conftest import NETWORK, embed, link, outbox, service
+from .conftest import NETWORK, buttons, embed, link, outbox, service
 
 PRINTER = "00:80:77:42:42:42"
 PRINTER_HERE = host(PRINTER, "192.168.1.42", "Brother")
@@ -36,9 +36,10 @@ def test_the_down_message_is_edited_to_say_the_device_is_back(db, discord_on, di
     assert e["title"] == "Office printer is back up."
     # When it came back and how long it was down.
     assert e["description"] == "It was down for 16 minutes, from 12:01 PM to 12:17 PM."
-    # An edit mentions no one and carries no button to act on the device.
+    # An edit mentions no one, and loses Mute (R19); False alarm stays (PRD-0002 mock 01).
     assert (body["content"], body["allowed_mentions"]) == ("", {"parse": []})
     assert "flags" not in body
+    assert buttons(body) == ["False alarm", "Open in Outpost"]
     assert link(body) == f"http://192.168.1.10:8080/devices/{device_for(db, PRINTER).id}"
     down_row = outbox(db)[0]
     assert (down_row.edit_pending, down_row.edited_at) == (False, at(1021))

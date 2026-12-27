@@ -25,6 +25,7 @@ from app.chat.model import ChatModel
 from app.chat.models import ChatMessage
 from app.chat.tools import TOOL_SCHEMAS, Context, Outcome, Source, run_tool, run_write
 from app.config import get_settings
+from app.discord.actions import change_words, latest_discord_changes
 from app.network.alerts import local
 from app.network.models import Activity, Alert, Device
 from app.network.settings import read_settings
@@ -102,11 +103,23 @@ class MatchesRead(BaseModel):
     picked: UUID | None
 
 
+class HandledRead(BaseModel):
+    """The latest change made from the alert's buttons in Discord (PRD-0002 R52)."""
+
+    activity_id: UUID
+    at: datetime
+    # What it did, as a sentence: "Kept as Porch light plug, not watched."
+    text: str
+    undo: UndoState
+
+
 class AlertBrief(BaseModel):
     id: UUID
     kind: str
     device_id: UUID | None
     false_alarm_at: datetime | None
+    # Null until a button on the alert's Discord message changed something.
+    handled: HandledRead | None = None
 
 
 class MessageRead(BaseModel):
@@ -150,6 +163,21 @@ def ensure_on(session: Session) -> None:
         raise ChatOff
 
 
+def _handled(entry: Activity | None, states: dict[UUID, UndoState]) -> HandledRead | None:
+    if entry is None:
+        return None
+    state = states.get(entry.id, UndoState(available=False, reason=None))
+    if entry.undoes_id is not None:
+        # An Undo is not offered for undoing again.
+        state = UndoState(available=False, reason=None)
+    return HandledRead(
+        activity_id=entry.id,
+        at=entry.at,
+        text=f"{change_words(entry, entry.at)}.",
+        undo=state,
+    )
+
+
 def _reads(session: Session, messages: Sequence[ChatMessage]) -> list[MessageRead]:
     alert_ids = [m.alert_id for m in messages if m.alert_id is not None]
     alerts: dict[UUID, tuple[Alert, UUID | None]] = {}
@@ -161,6 +189,8 @@ def _reads(session: Session, messages: Sequence[ChatMessage]) -> list[MessageRea
             .where(Alert.id.in_(alert_ids))
         ):
             alerts[alert.id] = (alert, device_id)
+    handled = latest_discord_changes(session, list(alerts))
+    handled_undo = undo_states(session, list(handled.values()))
     change_ids = {UUID(change["activity_id"]) for m in messages for change in (m.changes or [])}
     entries = (
         list(session.scalars(select(Activity).where(Activity.id.in_(change_ids))))
@@ -218,6 +248,7 @@ def _reads(session: Session, messages: Sequence[ChatMessage]) -> list[MessageRea
                         kind=found[0].kind,
                         device_id=found[1],
                         false_alarm_at=found[0].false_alarm_at,
+                        handled=_handled(handled.get(found[0].id), handled_undo),
                     )
                     if found is not None
                     else None

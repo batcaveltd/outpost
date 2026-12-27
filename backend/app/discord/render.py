@@ -25,6 +25,8 @@ from app.network.words import clock, clock_on, length, local, time_of_day
 
 # Discord's message flag for "post without a notification".
 SUPPRESS_NOTIFICATIONS = 1 << 12
+PRIMARY_BUTTON = 1
+SECONDARY_BUTTON = 2
 LINK_BUTTON = 5
 ACTION_ROW = 1
 BUTTON = 2
@@ -67,6 +69,29 @@ class Field:
     value: str
 
 
+@dataclass(frozen=True)
+class Button:
+    """A button that acts (R23, R24): Discord sends its `custom_id` back when it is pressed."""
+
+    label: str
+    custom_id: str
+    primary: bool = False
+
+
+@dataclass(frozen=True)
+class Actions:
+    """What an alert's message offers and says about changes made from it (R23 to R31):
+    its buttons, lines added under it, and a title that replaces the alert's own once the
+    device was kept."""
+
+    buttons: Sequence[Button] = ()
+    lines: Sequence[str] = ()
+    title: str | None = None
+
+
+NO_ACTIONS = Actions()
+
+
 def hide_addresses(text: str) -> str:
     """Leave IP and hardware addresses out of text written for chat (R17)."""
     text = _AT_IP.sub("", text)
@@ -99,17 +124,28 @@ def _message(
     description: str | None = None,
     fields: Sequence[Field] = (),
     note: str | None = None,
+    actions: Actions = NO_ACTIONS,
 ) -> Payload:
     scrub = (lambda text: text) if choices.show_addresses else hide_addresses
-    embed: dict[str, object] = {"title": scrub(title), "color": color}
+    embed: dict[str, object] = {"title": scrub(actions.title or title), "color": color}
     if description:
         embed["description"] = scrub(description)
     if fields:
         embed["fields"] = [
             {"name": f.name, "value": scrub(f.value), "inline": True} for f in fields
         ]
-    if note:
-        embed["footer"] = {"text": scrub(note)}
+    footer = "\n".join([note, *actions.lines] if note else actions.lines)
+    if footer:
+        embed["footer"] = {"text": scrub(footer)}
+    buttons: list[dict[str, object]] = [
+        {
+            "type": BUTTON,
+            "style": PRIMARY_BUTTON if b.primary else SECONDARY_BUTTON,
+            "label": b.label,
+            "custom_id": b.custom_id,
+        }
+        for b in actions.buttons
+    ]
     payload: Payload = {
         "content": f"<@{choices.mention}>" if choices.mention else "",
         "embeds": [embed],
@@ -120,12 +156,13 @@ def _message(
             {
                 "type": ACTION_ROW,
                 "components": [
+                    *buttons,
                     {
                         "type": BUTTON,
                         "style": LINK_BUTTON,
                         "label": "Open in Outpost",
                         "url": f"{choices.web_url}{link}",
-                    }
+                    },
                 ],
             }
         ],
@@ -147,6 +184,7 @@ def down_alert(
     stopped_at: datetime,
     downs_in_7_days: int,
     now: datetime,
+    actions: Actions = NO_ACTIONS,
 ) -> Payload:
     """R11: the device, when it stopped answering and how long ago, and its week's outages."""
     return _message(
@@ -158,10 +196,13 @@ def down_alert(
         note=f"It has been down {_times(downs_in_7_days)} in the last 7 days.",
         color=RED,
         link=_device_link(device_id),
+        actions=actions,
     )
 
 
-def repeated_alert(choices: Choices, *, name: str, device_id: UUID, text: str) -> Payload:
+def repeated_alert(
+    choices: Choices, *, name: str, device_id: UUID, text: str, actions: Actions = NO_ACTIONS
+) -> Payload:
     """The combined alert for a device over the repeated-outage limit."""
     return _message(
         choices,
@@ -169,6 +210,7 @@ def repeated_alert(choices: Choices, *, name: str, device_id: UUID, text: str) -
         description=text,
         color=RED,
         link=_device_link(device_id),
+        actions=actions,
     )
 
 
@@ -181,8 +223,10 @@ def up_alert(
     back_at: datetime,
     now: datetime,
     text: str,
+    actions: Actions = NO_ACTIONS,
 ) -> Payload:
-    """`text`, the alert as chat shows it, stands in when the outage is no longer recorded."""
+    """`text`, the alert as chat shows it, stands in when the outage is no longer recorded.
+    `actions` are those of the Down message this edits, which keeps them (R19)."""
     description = text
     if down_from is not None:
         description = (
@@ -195,6 +239,7 @@ def up_alert(
         description=description,
         color=GREEN,
         link=_device_link(device_id),
+        actions=actions,
     )
 
 
@@ -209,6 +254,7 @@ def new_device_alert(
     is_private: bool,
     first_seen_at: datetime,
     now: datetime,
+    actions: Actions = NO_ACTIONS,
 ) -> Payload:
     """R12: maker, reported name, IP address and first-seen time, and whether the hardware
     address is a private one. Addresses only when they may be shown (R17)."""
@@ -226,10 +272,13 @@ def new_device_alert(
         note=PRIVATE_NOTE if is_private else None,
         color=ORANGE,
         link=_device_link(device_id),
+        actions=actions,
     )
 
 
-def rejoin_alert(choices: Choices, *, name: str, device_id: UUID, text: str) -> Payload:
+def rejoin_alert(
+    choices: Choices, *, name: str, device_id: UUID, text: str, actions: Actions = NO_ACTIONS
+) -> Payload:
     """A Not recognized device back on the network; `text` is the alert as chat shows it."""
     return _message(
         choices,
@@ -237,6 +286,7 @@ def rejoin_alert(choices: Choices, *, name: str, device_id: UUID, text: str) -> 
         description=text,
         color=ORANGE,
         link=_device_link(device_id),
+        actions=actions,
     )
 
 

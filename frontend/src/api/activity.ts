@@ -57,7 +57,7 @@ export type ActivityEntry = {
   deviceId: string | null;
   deviceName: string | null;
   detail: string;
-  source: "monitor" | "web" | "chat";
+  source: "monitor" | "web" | "chat" | "discord";
   /** The state a state change moved to, when there is one. */
   state: string | null;
   alert: AlertInfo | null;
@@ -88,7 +88,7 @@ function parseAlert(o: Json): AlertInfo {
 
 function sourceOf(o: Json): ActivityEntry["source"] {
   const value = str(o, "source");
-  return value === "web" || value === "chat" ? value : "monitor";
+  return value === "web" || value === "chat" || value === "discord" ? value : "monitor";
 }
 
 function stateOf(o: Json): string | null {

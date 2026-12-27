@@ -207,10 +207,99 @@ def words(body: dict[str, object]) -> str:
 
 
 def link(body: dict[str, object]) -> str:
+    """The Open in Outpost link, which is always the last button (R13)."""
     [row] = body["components"]
-    [button] = row["components"]
+    button = row["components"][-1]
     assert (button["label"], button["style"]) == ("Open in Outpost", 5)
     return button["url"]
+
+
+def buttons(body: dict[str, object]) -> list[str]:
+    """The labels of the message's buttons, Open in Outpost last."""
+    [row] = body["components"]
+    return [button["label"] for button in row["components"]]
+
+
+def button_id(body: dict[str, object], label: str) -> str:
+    [row] = body["components"]
+    [found] = [b for b in row["components"] if b["label"] == label]
+    return found["custom_id"]
+
+
+INTERACTION_TOKEN = "interaction-token"
+
+
+def interaction(
+    message_id: str | None,
+    custom_id: str,
+    *,
+    user: dict[str, object] = CHRIS,
+    channel_id: str = NETWORK,
+    kind: int = 3,
+    components: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    """A decoded INTERACTION_CREATE: a button pressed (kind 3) or a form submitted (kind 5)
+    on Outpost's message `message_id`, by `user` in a server channel."""
+    data: dict[str, object] = {"custom_id": custom_id}
+    if components is not None:
+        data["components"] = components
+    return {
+        "id": "777000000000000001",
+        "token": INTERACTION_TOKEN,
+        "type": kind,
+        "guild_id": HOME,
+        "channel_id": channel_id,
+        "member": {"user": user},
+        "message": {"id": message_id},
+        "data": data,
+    }
+
+
+def press(
+    db: Session, body: dict[str, object], label: str, at: datetime, **options: object
+) -> dict[str, object]:
+    """Press the button labelled `label` on the posted message `body` (the latest posted row
+    whose message carries that button) and return Outpost's answer."""
+    from app.discord.interactions import handle
+
+    row = posted_row_for(db, body)
+    answer = handle(db, interaction(row.discord_message_id, button_id(body, label), **options), at)
+    assert answer is not None
+    db.flush()
+    return answer
+
+
+def posted_row_for(db: Session, body: dict[str, object]) -> DiscordMessage:
+    """The outbox row a posted body came from: the posted alert row whose rendered buttons
+    name the same alert."""
+    alert_ids = {
+        b["custom_id"].split(":")[2]
+        for b in body["components"][0]["components"]
+        if "custom_id" in b
+    }
+    [alert_id] = alert_ids
+    return db.scalars(
+        select(DiscordMessage)
+        .where(DiscordMessage.status == "posted", DiscordMessage.kind == "alert")
+        .where(DiscordMessage.alert_id == alert_id)
+    ).one()
+
+
+def updated(answer: dict[str, object]) -> dict[str, object]:
+    """The message body an answer puts in place of the pressed message."""
+    assert answer["type"] == 7, answer
+    return answer["data"]
+
+
+def private_text(answer: dict[str, object]) -> str:
+    """The text of an answer only the presser sees."""
+    assert answer["type"] == 4, answer
+    assert answer["data"]["flags"] == 1 << 6
+    return answer["data"]["content"]
+
+
+def note(body: dict[str, object]) -> str:
+    return str(embed(body).get("footer", {}).get("text", ""))
 
 
 @pytest.fixture

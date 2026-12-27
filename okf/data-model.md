@@ -36,6 +36,12 @@ period, `at` its start, source `monitor`, no device.
 `0007` also adds `network_activity.undoes_id`: the change an Undo reversed (FK to
 `network_activity`, set null on delete, indexed, `CHECK undoes_id <> id`).
 
+`0012` (PLAN-0002 work order D) adds the source `discord` (a button in the Discord channel),
+the kind `alert_false_alarm` (an alert marked a false alarm from any source: `before`/`after`
+hold `false_alarm_at`, undoable), and `network_activity.alert_id`: the alert a change was made
+from (FK to `network_alerts`, set null on delete, indexed). Discord changes and false alarms set
+it; an Undo copies it from the entry it undid.
+
 `0008` (work order F):
 
 - `network_alerts` kind `test` (Send test, R55). A test alert has no Activity entry:
@@ -62,6 +68,8 @@ Discord tables to retention).
 # How Chris's changes write these rows
 
 - Keep: `review_state` → `kept`, the name, `watched`; one `device_kept` entry.
+- False alarm: sets `network_alerts.false_alarm_at` once; one `alert_false_alarm` entry with
+  `alert_id`. Its Undo sets `false_alarm_at` back to null.
 - Merge: the device's `network_addresses` rows (with their IP history) and its Activity
   entries move to the kept device; its own state periods are deleted with it. One
   `device_merged` entry lists the hardware addresses before and after.
