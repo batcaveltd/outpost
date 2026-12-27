@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { ApiError, messageOf, signIn } from "../api";
+import { Logo } from "../components/Logo";
 
 type Props = { onSignedIn: () => void };
 
@@ -24,6 +25,7 @@ export function SignIn({ onSignedIn }: Props) {
   return (
     <main className="gate">
       <form className="card" onSubmit={submit}>
+        <Logo size={72} />
         <h1>Outpost</h1>
         <p className="muted small">Sign in to see your network.</p>
         <div className="field" style={{ marginTop: 16 }}>
