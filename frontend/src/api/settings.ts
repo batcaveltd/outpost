@@ -2,6 +2,9 @@ import { isRecord, request } from "./client";
 
 export type QuietHours = { start: string; end: string };
 
+/** Which Discord messages mention the linked account (R14). */
+export type DiscordMentions = { down: boolean; new_devices: boolean; up: boolean; daily_summary: boolean };
+
 export type NetworkSettings = {
   network_range: string | null;
   check_interval_seconds: number;
@@ -14,6 +17,9 @@ export type NetworkSettings = {
   quiet_hours: QuietHours | null;
   chat_enabled: boolean;
   retention_months: number;
+  discord_alerts: boolean;
+  discord_mentions: DiscordMentions;
+  discord_show_addresses: boolean;
 };
 
 export type SettingsRead = {
@@ -49,6 +55,16 @@ function quietHours(value: unknown): QuietHours | null {
   return { start: value.start, end: value.end };
 }
 
+function mentions(value: unknown): DiscordMentions {
+  if (!isRecord(value)) throw new Error(BAD);
+  return {
+    down: bool(value, "down"),
+    new_devices: bool(value, "new_devices"),
+    up: bool(value, "up"),
+    daily_summary: bool(value, "daily_summary"),
+  };
+}
+
 export function parseSettings(body: unknown): SettingsRead {
   if (!isRecord(body) || !isRecord(body.values) || !isRecord(body.changed_at)) throw new Error(BAD);
   const v = body.values;
@@ -64,6 +80,9 @@ export function parseSettings(body: unknown): SettingsRead {
     quiet_hours: quietHours(v.quiet_hours),
     chat_enabled: bool(v, "chat_enabled"),
     retention_months: num(v, "retention_months"),
+    discord_alerts: bool(v, "discord_alerts"),
+    discord_mentions: mentions(v.discord_mentions),
+    discord_show_addresses: bool(v, "discord_show_addresses"),
   };
   const changedAt: SettingsRead["changedAt"] = {};
   for (const key of Object.keys(values) as (keyof NetworkSettings)[]) {

@@ -14,6 +14,8 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import current_account
 from app.db import get_session
+from app.discord.client import DiscordClient
+from app.discord.routes import get_discord_client
 from app.network.activity import (
     PAGE_MAX,
     ActivityFilter,
@@ -25,7 +27,7 @@ from app.network.activity import (
     list_activity,
     mark_false_alarm,
 )
-from app.network.alerts import default_notifier, send_test_alert
+from app.network.alerts import SendTestResults, default_notifier, send_test_alert
 from app.network.checks import monitor_state
 from app.network.devices import (
     DeviceConflict,
@@ -294,12 +296,21 @@ def get_notifier() -> Notifier:
     return default_notifier()
 
 
+class TestAlertRead(AlertRead):
+    """The test alert, with what happened in chat, in Discord and at ntfy (R18)."""
+
+    results: SendTestResults
+
+
 @router.post("/alerts/test", status_code=status.HTTP_201_CREATED)
 def post_test_alert(
-    session: Session = Depends(get_session), notifier: Notifier = Depends(get_notifier)
-) -> AlertRead:
+    session: Session = Depends(get_session),
+    notifier: Notifier = Depends(get_notifier),
+    discord: DiscordClient = Depends(get_discord_client),
+) -> TestAlertRead:
     settings = read_settings(session).values
-    return alert_read(send_test_alert(session, settings, notifier, datetime.now(UTC)))
+    alert, results = send_test_alert(session, settings, notifier, datetime.now(UTC), discord)
+    return TestAlertRead(**alert_read(alert).model_dump(), results=results)
 
 
 @router.get("/measures")

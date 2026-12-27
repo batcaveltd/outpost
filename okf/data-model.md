@@ -27,6 +27,7 @@ All instants are `timestamptz`; keys are `uuid` unless noted. Network tables car
 | `chat_messages` | `0006`, `0007` | A message in chat: `at`, `author` (`outpost`, `chris`), `kind` (`alert`, `summary`; `0007` adds `first_scan`, `question`, `answer`), `text`, `sources` (JSONB list of `{kind, label, link, ids}`: the records an answer came from), `changes` (JSONB list of `{activity_id, device_id, device_name, values: [{field, before, after}]}`), `matches` (`0007`, JSONB: `{query, tool, arguments, devices, picked}` for a request that matched several devices), `alert_id`, `activity_id` (the `no_data` entry a restart summary is about) | `CHECK` on author and kind; FKs set null when the alert or entry is deleted; `alert_id` `UNIQUE`. An answer's `at` is 1 ms after its question's, so the two sort in order |
 
 | `network_discord_connection` | `0009` | The one Discord connection (PRD-0002 R1 to R3): `bot_token` (the connection secret, plain text, never returned or logged), `token_saved_at`, `server_id`/`server_name`, `channel_id`/`channel_name`, `web_url` (the browser origin for Open in Outpost links), `account_id`/`account_name` (the linked account), `link_code` (the one-time code waiting to be posted), `connected_at`, `last_delivered_at`. No row means not connected; Disconnect deletes it | Single row (`singleton` unique and `CHECK`). `CHECK`s: each id with its name; a channel only with a server and a `web_url`; an account only with a channel, and `connected_at` set exactly when an account is linked |
+| `network_discord_messages` | `0010` | The Discord outbox (PRD-0002 R10 to R18): one row per message for the channel. `id` is a `bigint` identity and orders delivery (every row of one check shares `queued_at`). `kind` (`alert`, `test`, `restart_summary`, `no_data`, `quiet_summary`) with the row it is about: `alert_id`, `chat_message_id` or `no_data_period_id`. `status` (`pending`, `posted`, `failed`, `skipped`; `held` and `caught_up` are for work order C), `silent`, `mentioned`, `discord_message_id`, `queued_at`, `posted_at`, `note` (why not posted). `summary_id`: the quiet-hours summary that listed a silent alert. `reply_to_id`, `edit_pending`, `edited_at` are unused until work order C | `CHECK`s: kind and status in their lists; `alert_id` exactly for `alert` and `test`, `chat_message_id` exactly for `restart_summary`, `no_data_period_id` exactly for `no_data`; `posted_at` exactly when `posted`; never both silent and mentioned. `discord_message_id` unique. FKs indexed and cascade from what the row is about; a partial index on pending rows |
 
 `0007` also adds `network_activity.undoes_id`: the change an Undo reversed (FK to
 `network_activity`, set null on delete, indexed, `CHECK undoes_id <> id`).
@@ -49,7 +50,9 @@ than `retention_months`: `network_checks` by `started_at`, `network_activity` by
 (cascading its alerts), state and No data periods by `ended_at` (open ones are kept until
 they end, and a kept No data period keeps its Activity entry), `network_alerts` by
 `changed_at`, and `chat_messages` by `at`. Devices, addresses, IP history, settings and the
-Discord connection are never deleted by retention.
+Discord connection are never deleted by retention. `network_discord_messages` rows go with
+the alert, chat message or No data period they are about (cascade); `quiet_summary` rows are
+not yet deleted (PLAN-0002 work order F adds the Discord tables to retention).
 
 # How Chris's changes write these rows
 
@@ -81,4 +84,7 @@ Defaults and ranges are in `NetworkSettings` (`backend/app/network/settings.py`)
 `down_after_minutes` (3), `repeated_outage_limit` (3 per rolling hour),
 `watch_new_devices` (false), `alert_on_not_recognized_rejoin` (true),
 `phone_notifications` (true), `ntfy_topic_url` (https, null), `quiet_hours`
-(`{start, end}` or null), `chat_enabled` (true), `retention_months` (12).
+(`{start, end}` or null), `chat_enabled` (true), `retention_months` (12),
+`discord_alerts` (true; nothing is posted until Discord is connected), `discord_mentions`
+(`{down: true, new_devices: true, up: false, daily_summary: false}`, sent whole),
+`discord_show_addresses` (true).

@@ -6,7 +6,8 @@ are up, and alerts when something goes down or a new device joins. FastAPI, Reac
 ## Commands
 
 - `make up` / `make down` — dev stack with hot reload: `db`, `api` (:8003), `web` (:5176),
-  `monitor`. Postgres is not published; use `make psql`. `API_PORT=… WEB_PORT=… make up`
+  `monitor`, `discord` (posts the Discord outbox; the fake logs instead), `ollama`. Postgres
+  is not published; use `make psql`. `API_PORT=… WEB_PORT=… make up`
   moves the host ports when another stack holds them.
 - `make test` — pytest against a real Postgres, and vitest. `make lint` — ruff, format check, tsc.
 - `make migration name="..."` then `make migrate` — schema changes are always Alembic migrations.
@@ -19,7 +20,8 @@ are up, and alerts when something goes down or a new device joins. FastAPI, Reac
 
 - `backend/app/` — FastAPI. `auth/` (the one account, sessions), `core/home_network.py`
   (the 403 guard for clients outside `ALLOWED_CLIENT_NETWORKS`), `network/` (the Network
-  module: settings, monitor), `config.py` (the only place environment is read).
+  module: settings, monitor), `discord/` (the connection, the outbox and `bot.py`, the
+  `discord` service that posts it), `config.py` (the only place environment is read).
 - `backend/migrations/` — Alembic. `backend/tests/` — pytest; each test rolls back.
 - `frontend/src/` — React + TypeScript. `api/` is the only code that calls `fetch`;
   `components/`, `pages/`; tests sit next to the code as `*.test.tsx`.

@@ -9,6 +9,7 @@ message: only the `Authorization` header carries it.
 """
 
 import logging
+import time
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -50,6 +51,19 @@ class DiscordUnreachable(DiscordError):
     """No usable answer: a connection error, a timeout or a 5xx."""
 
 
+class DiscordRateLimited(DiscordError):
+    """Discord asked Outpost to wait (429) before trying again."""
+
+    def __init__(self, retry_after: float) -> None:
+        super().__init__(f"Discord asked Outpost to wait {retry_after:g} seconds")
+        self.retry_after = retry_after
+
+
+# A message body for Discord's create-message call: content, embeds, components, flags and
+# allowed mentions, as `app.discord.render` builds it.
+type Payload = dict[str, object]
+
+
 class DiscordClient(Protocol):
     def servers(self, token: str) -> list[Named]:
         """The servers the bot is in. Raises `DiscordRejected` for a bad token."""
@@ -64,16 +78,33 @@ class DiscordClient(Protocol):
         Messages from bots are ignored."""
         ...
 
+    def post_message(self, token: str, channel_id: str, payload: Payload) -> str:
+        """Post a message in the channel; returns the id Discord gave it. Raises
+        `DiscordRateLimited` on 429 and `DiscordUnreachable` when Discord does not answer."""
+        ...
+
 
 class HttpDiscordClient:
     def __init__(self, client: httpx.Client | None = None) -> None:
         self.client = client or httpx.Client(base_url=API, timeout=TIMEOUT_SECONDS)
 
     def _get(self, token: str, path: str, params: dict[str, int] | None = None) -> object:
+        return self._request("GET", token, path, params=params)
+
+    def _request(
+        self,
+        method: str,
+        token: str,
+        path: str,
+        params: dict[str, int] | None = None,
+        body: Payload | None = None,
+    ) -> object:
         try:
-            response = self.client.get(
+            response = self.client.request(
+                method,
                 path,
                 params=params,
+                json=body,
                 headers={
                     "Authorization": f"Bot {token}",
                     "User-Agent": "DiscordBot (outpost, 0.1)",
@@ -87,6 +118,8 @@ class HttpDiscordClient:
             raise DiscordRejected("Discord did not accept this secret")
         if response.status_code in (403, 404):
             raise DiscordNotFound(f"Discord answered {response.status_code}")
+        if response.status_code == 429:
+            raise DiscordRateLimited(_retry_after(response))
         if response.is_error:
             log.warning("Discord answered %s for %s", response.status_code, path)
             raise DiscordUnreachable(f"Discord answered {response.status_code}")
@@ -116,6 +149,26 @@ class HttpDiscordClient:
                 return Named(str(author.get("id")), str(shown))
         return None
 
+    def post_message(self, token: str, channel_id: str, payload: Payload) -> str:
+        body = self._request("POST", token, f"/channels/{channel_id}/messages", body=payload)
+        if not isinstance(body, dict) or not isinstance(body.get("id"), str):
+            raise DiscordUnreachable("Discord answered in an unexpected shape")
+        return str(body["id"])
+
+
+def _retry_after(response: httpx.Response) -> float:
+    """Seconds Discord asks to wait: the body's `retry_after`, else the header, else one."""
+    try:
+        value = response.json().get("retry_after")
+    except ValueError, AttributeError:
+        value = None
+    if not isinstance(value, int | float):
+        try:
+            value = float(response.headers.get("Retry-After", "1"))
+        except ValueError:
+            value = 1.0
+    return max(0.0, float(value))
+
 
 def _items(body: object) -> list[dict[str, object]]:
     if not isinstance(body, list):
@@ -140,6 +193,10 @@ class FakeDiscordClient:
     CHANNEL = Named("200000000000000001", "network")
     ACCOUNT = Named("300000000000000001", "chris")
 
+    def __init__(self) -> None:
+        # What `post_message` was asked to post, oldest first.
+        self.posted: list[Payload] = []
+
     def _check(self, token: str) -> None:
         if token != self.SECRET:
             raise DiscordRejected("Discord did not accept this secret")
@@ -159,6 +216,22 @@ class FakeDiscordClient:
         if channel_id != self.CHANNEL.id:
             raise DiscordNotFound("Discord answered 404")
         return self.ACCOUNT
+
+    def post_message(self, token: str, channel_id: str, payload: Payload) -> str:
+        """Log the message instead of posting it; its id counts up from a fixed start."""
+        self._check(token)
+        if channel_id != self.CHANNEL.id:
+            raise DiscordNotFound("Discord answered 404")
+        self.posted.append(payload)
+        # The dev `discord` service runs for days; keep only the latest.
+        del self.posted[:-100]
+        embeds = payload.get("embeds")
+        title = ""
+        if isinstance(embeds, list) and embeds and isinstance(embeds[0], dict):
+            title = str(embeds[0].get("title", ""))
+        log.info("fake Discord: posted to #%s: %s", self.CHANNEL.name, title)
+        # Unique across restarts, as Discord's snowflakes are.
+        return str(time.time_ns())
 
 
 def default_client() -> DiscordClient:
