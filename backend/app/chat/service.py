@@ -8,6 +8,11 @@ then applies it to the device Chris chose, without asking the model again.
 
 Turning chat off stops questions and commands, not alerts: alerts keep being stored as chat
 messages and appear in the history when chat is back on (R50, R64).
+
+Questions asked in the Discord channel come through the same `ask` and `pick` with source
+`discord` (PRD-0002 R34): the messages are stored with origin `discord` in the one history,
+and their changes are recorded with source `discord` (R38, R52). `pick` with no device is
+the Neither button: it changes nothing (R37).
 """
 
 import json
@@ -25,6 +30,8 @@ from app.chat.model import ChatModel
 from app.chat.models import ChatMessage
 from app.chat.tools import TOOL_SCHEMAS, Context, Outcome, Source, run_tool, run_write
 from app.config import get_settings
+from app.discord.actions import change_words, latest_discord_changes
+from app.discord.models import DailySummary
 from app.network.alerts import local
 from app.network.models import Activity, Alert, Device
 from app.network.settings import read_settings
@@ -37,6 +44,11 @@ PAGE = 200
 TEXT_MAX = 2000
 
 CANNOT_ANSWER = "I cannot answer that. The monitor's records do not hold it, and I do not estimate."
+NEITHER = "Neither"
+DECLINED = "Nothing was changed."
+
+# Who asked: chat in Outpost (its changes have source `chat`) or the Discord channel.
+type AskSource = Literal["chat", "discord"]
 
 # Added to the question when the model answers it without calling a tool.
 LOOK_IT_UP = " Look this up with a tool now; earlier answers are out of date."
@@ -100,6 +112,18 @@ class MatchesRead(BaseModel):
     devices: list[MatchDevice]
     # The device Chris picked; null while the request waits.
     picked: UUID | None
+    # Chris pressed Neither in Discord: nothing was changed and nothing will be (R37).
+    declined: bool = False
+
+
+class HandledRead(BaseModel):
+    """The latest change made from the alert's buttons in Discord (PRD-0002 R52)."""
+
+    activity_id: UUID
+    at: datetime
+    # What it did, as a sentence: "Kept as Porch light plug, not watched."
+    text: str
+    undo: UndoState
 
 
 class AlertBrief(BaseModel):
@@ -107,6 +131,17 @@ class AlertBrief(BaseModel):
     kind: str
     device_id: UUID | None
     false_alarm_at: datetime | None
+    # Null until a button on the alert's Discord message changed something.
+    handled: HandledRead | None = None
+
+
+class SummaryBrief(BaseModel):
+    """The daily summary a message is (PRD-0002 R45)."""
+
+    # Its first words, which chat shows in bold: "Yesterday, Tuesday December 22".
+    title: str
+    # New devices waiting for review when it was written; the Review button shows while > 0.
+    waiting: int
 
 
 class MessageRead(BaseModel):
@@ -114,11 +149,14 @@ class MessageRead(BaseModel):
     at: datetime
     author: Literal["outpost", "chris"]
     kind: str
+    # Asked or answered in the Discord channel (PRD-0002 R38), or in chat in Outpost.
+    origin: Literal["web", "discord"]
     text: str
     sources: list[SourceRead]
     changes: list[ChangeRead]
     matches: MatchesRead | None
     alert: AlertBrief | None
+    summary: SummaryBrief | None = None
 
 
 class MessageList(BaseModel):
@@ -150,6 +188,21 @@ def ensure_on(session: Session) -> None:
         raise ChatOff
 
 
+def _handled(entry: Activity | None, states: dict[UUID, UndoState]) -> HandledRead | None:
+    if entry is None:
+        return None
+    state = states.get(entry.id, UndoState(available=False, reason=None))
+    if entry.undoes_id is not None:
+        # An Undo is not offered for undoing again.
+        state = UndoState(available=False, reason=None)
+    return HandledRead(
+        activity_id=entry.id,
+        at=entry.at,
+        text=f"{change_words(entry, entry.at)}.",
+        undo=state,
+    )
+
+
 def _reads(session: Session, messages: Sequence[ChatMessage]) -> list[MessageRead]:
     alert_ids = [m.alert_id for m in messages if m.alert_id is not None]
     alerts: dict[UUID, tuple[Alert, UUID | None]] = {}
@@ -161,6 +214,19 @@ def _reads(session: Session, messages: Sequence[ChatMessage]) -> list[MessageRea
             .where(Alert.id.in_(alert_ids))
         ):
             alerts[alert.id] = (alert, device_id)
+    summary_ids = [m.id for m in messages if m.kind == "daily_summary"]
+    summaries = (
+        {
+            s.chat_message_id: SummaryBrief(title=s.title, waiting=s.waiting)
+            for s in session.scalars(
+                select(DailySummary).where(DailySummary.chat_message_id.in_(summary_ids))
+            )
+        }
+        if summary_ids
+        else {}
+    )
+    handled = latest_discord_changes(session, list(alerts))
+    handled_undo = undo_states(session, list(handled.values()))
     change_ids = {UUID(change["activity_id"]) for m in messages for change in (m.changes or [])}
     entries = (
         list(session.scalars(select(Activity).where(Activity.id.in_(change_ids))))
@@ -198,6 +264,7 @@ def _reads(session: Session, messages: Sequence[ChatMessage]) -> list[MessageRea
                 at=message.at,
                 author="chris" if message.author == "chris" else "outpost",
                 kind=message.kind,
+                origin="discord" if message.origin == "discord" else "web",
                 text=message.text,
                 sources=[
                     SourceRead(label=s["label"], link=s["link"]) for s in message.sources or []
@@ -208,6 +275,7 @@ def _reads(session: Session, messages: Sequence[ChatMessage]) -> list[MessageRea
                         query=matches["query"],
                         devices=[MatchDevice(**d) for d in matches["devices"]],
                         picked=matches.get("picked"),
+                        declined=bool(matches.get("declined")),
                     )
                     if matches
                     else None
@@ -218,13 +286,20 @@ def _reads(session: Session, messages: Sequence[ChatMessage]) -> list[MessageRea
                         kind=found[0].kind,
                         device_id=found[1],
                         false_alarm_at=found[0].false_alarm_at,
+                        handled=_handled(handled.get(found[0].id), handled_undo),
                     )
                     if found is not None
                     else None
                 ),
+                summary=summaries.get(message.id),
             )
         )
     return reads
+
+
+def read_message(session: Session, message: ChatMessage) -> MessageRead:
+    """One message as chat shows it, with each change's Undo as it is now."""
+    return _reads(session, [message])[0]
 
 
 def list_messages(session: Session, limit: int = PAGE) -> MessageList:
@@ -299,6 +374,7 @@ def _answer(
     sources: list[Source] | None = None,
     changes: list[dict[str, Any]] | None = None,
     matches: dict[str, Any] | None = None,
+    origin: str = "web",
 ) -> ChatMessage:
     message = ChatMessage(
         # Just after the question, so the two sort in order (one transaction gives both the
@@ -306,6 +382,7 @@ def _answer(
         at=now + ANSWER_AFTER,
         author="outpost",
         kind="answer",
+        origin=origin,
         text=text,
         sources=_unique(sources or []) or None,
         changes=changes or None,
@@ -316,11 +393,19 @@ def _answer(
     return message
 
 
-def ask(session: Session, model: ChatModel, text: str, now: datetime) -> MessageList:
-    """Answer a question or carry out a command (R43–R49)."""
+def _origin(source: AskSource) -> str:
+    return "discord" if source == "discord" else "web"
+
+
+def ask(
+    session: Session, model: ChatModel, text: str, now: datetime, source: AskSource = "chat"
+) -> MessageList:
+    """Answer a question or carry out a command (R43–R49), asked in chat in Outpost or, with
+    source `discord`, in the Discord channel."""
     ensure_on(session)
+    origin = _origin(source)
     history = _history(session, now)
-    question = ChatMessage(at=now, author="chris", kind="question", text=text)
+    question = ChatMessage(at=now, author="chris", kind="question", text=text, origin=origin)
     session.add(question)
     session.flush()
     stamp = local(now).strftime("%A %Y-%m-%d %H:%M")
@@ -330,7 +415,7 @@ def ask(session: Session, model: ChatModel, text: str, now: datetime) -> Message
         *history,
         asked,
     ]
-    ctx = Context(session, now, question=text)
+    ctx = Context(session, now, question=text, source=source)
     sources: list[Source] = []
     changes: list[dict[str, Any]] = []
     final = ""
@@ -366,12 +451,13 @@ def ask(session: Session, model: ChatModel, text: str, now: datetime) -> Message
                     sources,
                     changes,
                     outcome.matches,
+                    origin=origin,
                 )
                 return MessageList(messages=_reads(session, [question, answer]))
             if outcome.web_only is not None:
                 words, link = outcome.web_only
                 pointer = Source("screen", "the web interface", link, [])
-                answer = _answer(session, now, words, [pointer], changes)
+                answer = _answer(session, now, words, [pointer], changes, origin=origin)
                 return MessageList(messages=_reads(session, [question, answer]))
             sources.extend(outcome.sources)
             changes.extend(outcome.changes)
@@ -379,23 +465,39 @@ def ask(session: Session, model: ChatModel, text: str, now: datetime) -> Message
                 {"role": "tool", "tool_name": call.name, "content": json.dumps(outcome.data)}
             )
     if changes:
-        answer = _answer(session, now, _done_text(changes), sources, changes)
+        answer = _answer(session, now, _done_text(changes), sources, changes, origin=origin)
     elif sources and final:
-        answer = _answer(session, now, final, sources)
+        answer = _answer(session, now, final, sources, origin=origin)
     else:
-        answer = _answer(session, now, CANNOT_ANSWER)
+        answer = _answer(session, now, CANNOT_ANSWER, origin=origin)
     return MessageList(messages=_reads(session, [question, answer]))
 
 
-def pick(session: Session, message_id: UUID, device_id: UUID, now: datetime) -> MessageList:
-    """Carry out a request that matched several devices on the one Chris picked (R48)."""
+def pick(
+    session: Session,
+    message_id: UUID,
+    device_id: UUID | None,
+    now: datetime,
+    source: AskSource = "chat",
+) -> MessageList:
+    """Carry out a request that matched several devices on the one Chris picked (R48).
+    With no device, Chris picked Neither: nothing changes (PRD-0002 R37)."""
     ensure_on(session)
+    origin = _origin(source)
     message = session.get(ChatMessage, message_id)
     if message is None or message.matches is None:
         raise MessageNotFound
     matches = dict(message.matches)
-    if matches.get("picked") is not None:
-        raise PickInvalid("You already picked a device for this request")
+    if matches.get("picked") is not None or matches.get("declined"):
+        raise PickInvalid("You already answered this request")
+    if device_id is None:
+        matches["declined"] = True
+        message.matches = matches
+        said = ChatMessage(at=now, author="chris", kind="question", text=NEITHER, origin=origin)
+        session.add(said)
+        session.flush()
+        answer = _answer(session, now, DECLINED, origin=origin)
+        return MessageList(messages=_reads(session, [said, answer]))
     devices = {d["id"]: d for d in matches["devices"]}
     chosen = devices.get(str(device_id))
     if chosen is None:
@@ -405,18 +507,24 @@ def pick(session: Session, message_id: UUID, device_id: UUID, now: datetime) -> 
     label = ", ".join(
         v for v in (chosen.get("name") or "Unnamed device", chosen.get("ip_address")) if v
     )
-    said = ChatMessage(at=now, author="chris", kind="question", text=label)
+    said = ChatMessage(at=now, author="chris", kind="question", text=label, origin=origin)
     session.add(said)
     session.flush()
     if session.get(Device, device_id) is None:
-        answer = _answer(session, now, "That device was removed, so I changed nothing.")
+        answer = _answer(
+            session, now, "That device was removed, so I changed nothing.", origin=origin
+        )
         return MessageList(messages=_reads(session, [said, answer]))
     outcome = run_write(
-        Context(session, now), matches["tool"], {**matches["arguments"], "device": str(device_id)}
+        Context(session, now, source=source),
+        matches["tool"],
+        {**matches["arguments"], "device": str(device_id)},
     )
     if outcome.changes:
-        answer = _answer(session, now, _done_text(outcome.changes), changes=outcome.changes)
+        answer = _answer(
+            session, now, _done_text(outcome.changes), changes=outcome.changes, origin=origin
+        )
     else:
         reason = outcome.data.get("error") or outcome.data.get("result") or "Nothing changed."
-        answer = _answer(session, now, f"I changed nothing. {reason}")
+        answer = _answer(session, now, f"I changed nothing. {reason}", origin=origin)
     return MessageList(messages=_reads(session, [said, answer]))

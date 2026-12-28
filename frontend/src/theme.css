@@ -106,6 +106,16 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 .tag { background: color-mix(in srgb, var(--warn) 15%, transparent); color: var(--warn); border-radius: 4px; padding: 1px 6px; font-size: 12px; }
 .tag.plain { background: var(--tint); color: var(--muted); white-space: nowrap; }
 .badge.no_data { color: var(--muted); border-style: dashed; }
+.badge.connected { color: var(--ok); }
+.badge.not_connected { color: var(--muted); border-style: dashed; }
+.facts { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; margin: 12px 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.notice { background: var(--tint); border-radius: 6px; padding: 10px 14px; margin: 12px 0; }
+.notice.warn { border-left: 4px solid var(--warn); }
+.under-header { padding: 0 24px; }
+.under-header .notice { margin-bottom: 0; }
+.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 button.link { border: none; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; }
 button.link:disabled { color: var(--muted); cursor: default; }
 .nowrap { white-space: nowrap; }

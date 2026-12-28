@@ -4,15 +4,15 @@
   not a WiFi client, or no controller is set up.
 - `network_monitor_state.wifi_read_at`: when the controller was last read; null means never.
 
-Revision ID: 0009
-Revises: 0008
+Revision ID: 0015
+Revises: 0014
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0009"
-down_revision = "0008"
+revision = "0015"
+down_revision = "0014"
 branch_labels = None
 depends_on = None
 

@@ -44,10 +44,17 @@ ACTIVITY_KINDS = (
     "device_removed",
     # A Not recognized device back after more than its down-after time (migration 0006).
     "device_rejoined",
+    # Discord could not be reached for a while (PRD-0002 R54), migration 0011.
+    "discord_unreachable",
+    # An alert marked a false alarm, undoable like a change (PRD-0002 R55), migration 0012.
+    "alert_false_alarm",
+    # The daily summary was written (PRD-0002 R54), migration 0014.
+    "daily_summary",
 )
 # `test` is Send test (R55), migration 0008; it belongs to no Activity entry.
 ALERT_KINDS = ("down", "up", "new_device", "rejoin", "repeated", "test")
-ACTIVITY_SOURCES = ("monitor", "web", "chat")
+# `discord`: a button pressed in the Discord channel (PRD-0002 R52), migration 0012.
+ACTIVITY_SOURCES = ("monitor", "web", "chat", "discord")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -74,7 +81,7 @@ class MonitorState(Base):
     range_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # When retention last deleted old history (R61), migration 0008.
     retention_ran_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # When the UniFi controller was last read, migration 0009. Null means never.
+    # When the UniFi controller was last read, migration 0015. Null means never.
     wifi_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -134,7 +141,7 @@ class Address(Base):
     maker: Mapped[str | None] = mapped_column(String(200))
     reported_name: Mapped[str | None] = mapped_column(String(255))
     ip_address: Mapped[IPv4Address] = mapped_column(INET)
-    # The WiFi network it was on when it last answered, migration 0009. Null when it was not a
+    # The WiFi network it was on when it last answered, migration 0015. Null when it was not a
     # WiFi client then, or no controller is set up.
     ssid: Mapped[str | None] = mapped_column(String(32))
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -263,6 +270,12 @@ class Activity(Base):
         ForeignKey(
             "network_activity.id", ondelete="SET NULL", name="network_activity_undoes_id_fkey"
         ),
+        index=True,
+    )
+    # The alert a change was made from: the alert whose Discord button made it, or the alert
+    # a false alarm marks (PRD-0002 R26, R52), migration 0012.
+    alert_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("network_alerts.id", ondelete="SET NULL", name="network_activity_alert_id_fkey"),
         index=True,
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

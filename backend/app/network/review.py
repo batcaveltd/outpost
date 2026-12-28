@@ -173,9 +173,14 @@ def _in_review(session: Session, device_id: UUID) -> Device:
 
 
 def keep_devices(
-    session: Session, request: KeepRequest, now: datetime, source: Source
+    session: Session,
+    request: KeepRequest,
+    now: datetime,
+    source: Source,
+    alert_id: UUID | None = None,
 ) -> ReviewList:
-    """Name and keep every listed device, or none of them if one is missing or kept."""
+    """Name and keep every listed device, or none of them if one is missing or kept.
+    `alert_id` is the alert whose button asked for it."""
     devices = [_in_review(session, item.id) for item in request.devices]
     for device, item in zip(devices, request.devices, strict=True):
         before: dict[str, Any] = {
@@ -196,12 +201,17 @@ def keep_devices(
             {"review_state": "kept", "name": item.name, "watched": item.watched},
             now,
             source,
+            alert_id,
         )
     return read_review(session)
 
 
 def mark_not_recognized(
-    session: Session, device_id: UUID, now: datetime, source: Source
+    session: Session,
+    device_id: UUID,
+    now: datetime,
+    source: Source,
+    alert_id: UUID | None = None,
 ) -> ReviewList:
     device = _in_review(session, device_id)
     if device.review_state != "not_recognized":
@@ -216,6 +226,7 @@ def mark_not_recognized(
             {"review_state": "not_recognized"},
             now,
             source,
+            alert_id,
         )
     return read_review(session)
 

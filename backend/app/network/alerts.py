@@ -20,21 +20,45 @@ Quiet hours (R54) do not stop an alert: it is sent to chat as usual, and only it
 notification is held. The first check outside quiet hours posts one summary of every held
 alert (`send_quiet_hours_summary`). Send test (R55) ignores quiet hours, since Chris asked
 for it.
+
+A sent alert is also queued for the Discord channel (`app.discord.outbox`, PRD-0002 R10)
+beside the ntfy post; so are the restart summary and the quiet-hours summary. These rules
+decide what is sent; the outbox only decides mentions and silence.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from functools import lru_cache
-from zoneinfo import ZoneInfo
+from typing import Literal
 
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.chat.models import ChatMessage
-from app.config import get_settings
+from app.discord.client import DiscordClient, DiscordError
+from app.discord.models import DiscordMessage
+from app.discord.outbox import (
+    connected,
+    post_row,
+    queue_alert,
+    queue_outage_end,
+    queue_quiet_summary,
+    queue_restart_summary,
+)
 from app.network.models import Activity, Alert, Device, StatePeriod
 from app.network.notifier import Notifier, NotifierError, NtfyNotifier
-from app.network.settings import NetworkSettings, QuietHours
+from app.network.settings import NetworkSettings, read_settings
+
+# The words live in `words.py`; they are imported here for the modules that use them.
+from app.network.words import (  # noqa: F401
+    clock,
+    clock_on,
+    in_quiet_hours,
+    length,
+    local,
+    time_of_day,
+)
 
 REPEAT_WINDOW = timedelta(minutes=60)
 
@@ -68,58 +92,6 @@ class AlertRules:
     after_restart: bool = False
     # When the check's scan saw the change; an alert's delay counts from here (R58).
     observed_at: datetime | None = None
-
-
-# --- Words -----------------------------------------------------------------------------------
-
-
-def local(at: datetime) -> datetime:
-    return at.astimezone(ZoneInfo(get_settings().tz))
-
-
-def clock(at: datetime) -> str:
-    """6:49 PM, in the home's time zone."""
-    return local(at).strftime("%I:%M %p").lstrip("0")
-
-
-def time_of_day(at: time) -> str:
-    """7:00 AM."""
-    return at.strftime("%I:%M %p").lstrip("0")
-
-
-def in_quiet_hours(quiet: QuietHours | None, at: datetime) -> bool:
-    """Whether `at`, in the home's time zone, falls in quiet hours. They may span midnight:
-    11:00 PM to 7:00 AM covers 11:00 PM up to, not including, 7:00 AM."""
-    if quiet is None:
-        return False
-    now = local(at).time().replace(tzinfo=None)
-    start, end = quiet.start.replace(tzinfo=None), quiet.end.replace(tzinfo=None)
-    if start < end:
-        return start <= now < end
-    return now >= start or now < end
-
-
-def clock_on(at: datetime, now: datetime) -> str:
-    """6:49 PM today, or Dec 24, 6:49 PM on another day."""
-    if local(at).date() == local(now).date():
-        return clock(at)
-    return f"{local(at).strftime('%b')} {local(at).day}, {clock(at)}"
-
-
-def length(span: timedelta) -> str:
-    """47 minutes; 3 hours 12 minutes; 2 days 4 hours."""
-    minutes = max(1, round(span.total_seconds() / 60))
-
-    def unit(count: int, word: str) -> str:
-        return f"{count} {word}{'s' if count != 1 else ''}"
-
-    if minutes < 60:
-        return unit(minutes, "minute")
-    hours, rest = divmod(minutes, 60)
-    if hours < 24:
-        return unit(hours, "hour") + (f" {unit(rest, 'minute')}" if rest else "")
-    days, hours = divmod(hours, 24)
-    return unit(days, "day") + (f" {unit(hours, 'hour')}" if hours else "")
 
 
 def muted_reason(device: Device, now: datetime) -> str | None:
@@ -171,6 +143,8 @@ def send_alert(
     session.add(alert)
     session.flush()
     session.add(ChatMessage(at=now, author="outpost", kind="alert", text=text, alert_id=alert.id))
+    # Discord, beside ntfy (R10): queued here, posted by the `discord` service.
+    queue_alert(session, rules.settings, alert, now)
     quiet = rules.settings.quiet_hours
     if _channel_note(rules.settings) is None and quiet is not None and in_quiet_hours(quiet, now):
         alert.held_at = now
@@ -214,9 +188,13 @@ def send_quiet_hours_summary(
 
     Returns the alerts it covered; none while quiet hours last or nothing is held. Each
     alert is taken once, whether or not the channel accepts the summary.
+
+    Discord's alerts were posted at the time without a notification, not held; its own
+    summary is queued here too (R16).
     """
     if in_quiet_hours(settings.quiet_hours, now):
         return []
+    queue_quiet_summary(session, settings, now)
     held = list(
         session.scalars(
             select(Alert)
@@ -247,10 +225,65 @@ def send_quiet_hours_summary(
     return held
 
 
+class Destination(BaseModel):
+    """What Send test did at one destination, in the words Settings shows after its name."""
+
+    outcome: Literal["sent", "off", "failed"]
+    text: str
+
+
+class SendTestResults(BaseModel):
+    chat: Destination
+    discord: Destination
+    ntfy: Destination
+
+
+def _ntfy_result(alert: Alert) -> Destination:
+    if alert.channel_posted_at is not None:
+        return Destination(outcome="sent", text="sent")
+    if alert.channel_note == CHANNEL_OFF:
+        return Destination(outcome="off", text="off")
+    if alert.channel_note == CHANNEL_UNSET:
+        return Destination(outcome="off", text="no topic URL set")
+    note = (alert.channel_note or "not posted").removeprefix("Not posted: ").rstrip(".")
+    return Destination(outcome="failed", text=f"not posted: {note}")
+
+
+def _discord_test(
+    session: Session, settings: NetworkSettings, discord: DiscordClient, alert: Alert, now: datetime
+) -> Destination:
+    """Post the test message to the channel at once, not through the outbox (R18)."""
+    connection = connected(session)
+    if connection is None:
+        return Destination(outcome="off", text="not connected")
+    if not settings.discord_alerts:
+        return Destination(outcome="off", text="off")
+    # A mention, so the test shows whether the phone is notified.
+    row = DiscordMessage(
+        kind="test", alert_id=alert.id, status="pending", mentioned=True, queued_at=now
+    )
+    session.add(row)
+    session.flush()
+    try:
+        post_row(session, discord, row, connection, settings, now)
+    except DiscordError as error:
+        row.status, row.note = "failed", f"Not posted: {error}."
+        session.flush()
+    if row.status == "posted":
+        return Destination(outcome="sent", text=f"posted to # {connection.channel_name}")
+    note = (row.note or "not posted").removeprefix("Not posted: ").rstrip(".")
+    return Destination(outcome="failed", text=f"not posted: {note}")
+
+
 def send_test_alert(
-    session: Session, settings: NetworkSettings, notifier: Notifier, now: datetime
-) -> Alert:
-    """Send test (R55): a test alert in chat and posted to the channel, even in quiet hours."""
+    session: Session,
+    settings: NetworkSettings,
+    notifier: Notifier,
+    now: datetime,
+    discord: DiscordClient,
+) -> tuple[Alert, SendTestResults]:
+    """Send test (R55, R18): a test alert in chat, posted to ntfy and to the Discord channel
+    even in quiet hours, with the result at each destination."""
     alert = Alert(activity_id=None, kind="test", text=TEST_TEXT, changed_at=now, sent_at=now)
     session.add(alert)
     session.flush()
@@ -258,8 +291,13 @@ def send_test_alert(
         ChatMessage(at=now, author="outpost", kind="alert", text=TEST_TEXT, alert_id=alert.id)
     )
     _post(settings, notifier, alert, now)
+    results = SendTestResults(
+        chat=Destination(outcome="sent", text="sent"),
+        discord=_discord_test(session, settings, discord, alert, now),
+        ntfy=_ntfy_result(alert),
+    )
     session.flush()
-    return alert
+    return alert, results
 
 
 # --- The alerts a check raises -----------------------------------------------------------------
@@ -344,7 +382,7 @@ def alert_up(
     reason = NOT_SENT_RESTART if rules.after_restart else None
     if count > limit:
         reason = reason or _over_limit_reason(count, limit)
-    return send_alert(
+    alert = send_alert(
         session,
         rules,
         entry,
@@ -356,6 +394,10 @@ def alert_up(
         device,
         reason,
     )
+    # One Discord message per outage: its Down message is edited whether or not the Up
+    # alert was sent, and the Up alert, when sent, replies to it (PRD-0002 R19 to R22).
+    queue_outage_end(session, device, outage_start, alert)
+    return alert
 
 
 def alert_new_device(
@@ -426,7 +468,8 @@ def first_scan_message(session: Session, found: int, now: datetime) -> ChatMessa
 def restart_summary(
     session: Session, off_entry: Activity, off_for: timedelta, changes: list[str], now: datetime
 ) -> ChatMessage:
-    """One chat message about a restart (R21). Not an alert: never posted to the channel."""
+    """One chat message about a restart (R21). Not an alert: never posted to ntfy, and posted
+    to the Discord channel without a mention (R15)."""
     if changes:
         devices = f"{len(changes)} device{'s' if len(changes) != 1 else ''}"
         found = f"On restart, {devices} had changed: {'; '.join(sorted(changes))}."
@@ -444,4 +487,5 @@ def restart_summary(
     )
     session.add(message)
     session.flush()
+    queue_restart_summary(session, read_settings(session).values, message, now)
     return message

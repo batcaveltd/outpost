@@ -60,6 +60,19 @@ class QuietHours(BaseModel):
         return self
 
 
+class DiscordMentions(BaseModel):
+    """Which messages in the Discord channel mention the linked account (R14)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Down alerts and the combined repeated-outage alert.
+    down: StrictBool = True
+    # New-device alerts and Not recognized rejoin alerts.
+    new_devices: StrictBool = True
+    up: StrictBool = False
+    daily_summary: StrictBool = False
+
+
 class NetworkSettings(BaseModel):
     """Every value with its default. Validation here is what a PUT is checked against."""
 
@@ -78,6 +91,13 @@ class NetworkSettings(BaseModel):
     quiet_hours: QuietHours | None = None
     chat_enabled: StrictBool = True
     retention_months: StrictInt = Field(12, ge=1, le=120)
+    # Discord (PLAN-0002 work order B). Nothing is posted while Discord is not connected (R7).
+    discord_alerts: StrictBool = True
+    discord_mentions: DiscordMentions = Field(default_factory=DiscordMentions)
+    discord_show_addresses: StrictBool = True
+    # The daily summary of the day before (work order F, R42, R46), at this time in `TZ`.
+    daily_summary_enabled: StrictBool = True
+    daily_summary_time: time = time(8, 0)
 
     @field_validator("network_range")
     @classmethod

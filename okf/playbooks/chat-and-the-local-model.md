@@ -1,7 +1,7 @@
 ---
 type: Playbook
 title: Chat and the local model
-description: What does chat send to the language model, how do I pull the Qwen model into the ollama service or pick another size, and how do I check by hand that the model answers and changes devices as R43 to R48 require?
+description: What does chat send to the language model, how do I pull the Qwen model into the ollama service or pick another size, how do I check by hand that the model answers and changes devices as R43 to R48 require, and how do I check chat in the Discord channel (answers, Undo, Pick and Neither, chat off, model down)?
 tags: [playbook, chat, ollama, qwen]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T15:30:00Z' }
 status: draft
@@ -77,6 +77,26 @@ Asked the same thing twice, `qwen3:8b` repeated its earlier answer, old numbers 
 calling a tool, and the answer was refused for having no records. When the first reply calls no
 tool, the question is now sent once more with an instruction to look it up, and refusals are left
 out of the history the model sees.
+
+# Chat in the Discord channel
+
+Questions the linked account posts in the Discord channel go through the same `ask` and the
+same model (PRD-0002 R34), so the model still runs here; the question and answer text also
+pass through Discord. The `discord` service makes the model call, not the `api`, so its logs
+(`docker compose logs discord`) show a model that did not answer ("chat in Discord not
+answered: …"), and the channel gets "Chat is not available right now. Alerts and buttons still
+work." Nothing is stored in that case. The fake Discord client has no Gateway, so in dev this
+is checked against a real server: see [Connecting Discord](connecting-discord.md). In the
+channel, check by hand:
+
+| Post in the channel | Expect |
+|---|---|
+| has the printer been down before? | A reply to the message with the answer and "From:" links; both appear in chat in Outpost marked From Discord. |
+| watch the porch plug, 10 minutes before down | Each value ~~before~~ to **after**, an Undo button; Activity says "Changed from Discord"; Undo restores both. |
+| stop watching the camera (two cameras) | One button per camera and Neither; nothing changes until one is pressed; a camera posts the change as a reply with Undo; Neither changes nothing. |
+| anything, from another account | No reply, nothing in chat in Outpost. |
+| anything, with chat off in Settings | One reply: "Chat is off. Turn it on in Settings in Outpost. …"; alert buttons still work. |
+| anything, with `ollama` stopped | "Chat is not available right now. Alerts and buttons still work." |
 
 # Troubleshooting
 

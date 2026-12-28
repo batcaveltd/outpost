@@ -1,7 +1,7 @@
 ---
 type: Architecture
 title: outpost architecture
-description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, and how do chat answers, chat changes and Undo work?
+description: Which services make up outpost, how does a request reach the API, how are sign-in and the home-network guard enforced, how does the monitor loop find the range, scan and record No data, which modules serve devices, uptime and Review, how are alerts decided, held for quiet hours, sent to chat and ntfy, and shown in Activity, how are the Settings measures and retention computed, how does the production compose file differ from dev, how do chat answers, chat changes and Undo work, how is Discord connected from Settings, how are alerts queued, rendered and posted to the Discord channel with mentions, quiet hours and the address switch, how is one Down message kept per outage and edited when the device returns, how are alerts held while Discord is unreachable and caught up after, how do the buttons on Discord alerts reach Outpost over the Gateway, change devices with source discord, and edit the message, how are messages in the Discord channel answered through chat, with Undo, Pick and Neither buttons and the From Discord mark, and how is the daily summary written, held, posted late or skipped, and how are the Discord filter and the four Discord figures computed?
 tags: [architecture, overview]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -14,12 +14,13 @@ status: draft
 | `db` | — | not published (`make psql`) | Postgres 19. Schema is owned by Alembic migrations. |
 | `api` | `backend/` | http://localhost:8003 | FastAPI on Python 3.14; owns all data access. Runs migrations and the dev seed on start. |
 | `monitor` | `backend/` | — | Same image as `api`, command `python -m app.network.monitor`. Runs the checks (see Monitor) and touches a heartbeat file its health check reads. |
+| `discord` | `backend/` | — | Same image as `api`, command `python -m app.discord.bot`. Posts the Discord outbox (see Alerts in Discord), keeps the Gateway websocket open in a thread for button presses and channel messages (see Buttons in Discord, Chat in Discord), and touches a heartbeat file its health check reads. Outbound only. |
 | `web` | `frontend/` | http://localhost:5176 | React 19 + TypeScript, built with Vite. |
 | `ollama` | — | not published | Ollama serving chat's local model (`CHAT_MODEL`, default `qwen3:8b`) from the `ollama-models` volume. The `api` calls it at `CHAT_MODEL_URL`; nothing depends on it being up. |
 
 `API_PORT` and `WEB_PORT` move the host ports in `compose.yaml` and the Makefile.
 
-Production is `infra/compose.prod.yaml` (project `outpost-prod`): the same five services
+Production is `infra/compose.prod.yaml` (project `outpost-prod`): the same six services
 from the `prod` image targets, each `restart: unless-stopped`, configured from `infra/.env`.
 The `monitor` runs with `network_mode: host` and `NET_RAW` and reaches `db` on a port
 published on the host's loopback; `web` (Caddy) is the only service on the LAN and proxies
@@ -58,6 +59,30 @@ needs the current password and ends every other session.
 live in the `NetworkSettings` model in `backend/app/network/settings.py`; a value is stored
 only once it changes, with `changed_at`. A PUT carries any subset; one invalid value fails
 the whole request with 422.
+
+# Discord connection
+
+`backend/app/discord/` (PLAN-0002 work order A). Outpost connects to Discord as a bot the
+owner creates; the bot token is the connection secret. All traffic is outbound REST through
+`DiscordClient` (`client.py`): `HttpDiscordClient` calls `https://discord.com/api/v10` with
+the token in the `Authorization` header only, and `FakeDiscordClient` (`DISCORD_CLIENT=fake`,
+set in `compose.yaml`) answers as server Home, channel network and account chris with the
+secret `outpost-dev`. The dev seed connects the fake when no connection row exists.
+
+`connection.py` holds the steps behind `/api/v1/network/discord` (`routes.py`):
+
+| Route | Does |
+|---|---|
+| `GET discord` | The card's state (`DiscordState`), never the token |
+| `PUT discord/secret` | Checks the token with Discord, stores it, returns the bot's servers. 422 when Discord rejects it, 502 when it does not answer. Replacing keeps the channel and account while the bot is still in that server |
+| `GET discord/servers/{id}/channels` | Text channels for step 2. 409 with no secret, 404 for a server the bot is not in |
+| `PUT discord/connection` | Server, channel and the browser's origin (`web_url`); issues a new `link_code`. 422 when they do not belong together. A new server drops the linked account |
+| `POST discord/link` | Links the author of a recent channel message holding the code (bots ignored). 409 when none does |
+| `DELETE discord` | Deletes the row (R6) |
+
+A token rejected later answers 409 ("Replace it"). The UI is `DiscordCard` on Settings,
+outside the settings form: three steps while not connected (one server and one channel are
+picked for you), then Change, Replace and Disconnect.
 
 # Monitor
 
@@ -147,10 +172,139 @@ quiet hours. In the 7:00 AM summary." Only alerts that would have been posted ar
 posts one notification listing every held alert not yet summarized and sets `summary_at` on
 them, whether or not the channel accepts it.
 
-`POST network/alerts/test` (Send test, R55) writes an alert of kind `test` with no Activity
-entry, a chat message, and a post to the channel, ignoring quiet hours; it answers 201 with the
-alert, whose `channel_note` says why it was not posted, if it was not. Tests replace the
-`get_notifier` dependency in `routes.py`. In chat a test alert has no actions.
+`POST network/alerts/test` (Send test, R55, PRD-0002 R18) writes an alert of kind `test` with
+no Activity entry, a chat message, a post to ntfy and a post straight to the Discord channel
+(not through the outbox), ignoring quiet hours. It answers 201 with the alert plus `results`:
+`chat`, `discord` and `ntfy`, each `{outcome: sent|off|failed, text}`; Settings shows them as
+"Chat: sent. Discord: posted to # network. ntfy: off." Tests replace the `get_notifier` and
+`get_discord_client` dependencies. In chat a test alert has no actions.
+
+# Alerts in Discord
+
+PLAN-0002 work order B. Discord sits beside ntfy; the rules above still decide what is sent.
+`backend/app/discord/outbox.py` queues `network_discord_messages` rows in the check's own
+transaction, so a check never waits on Discord. Nothing is queued unless the connection is
+complete (account linked) and `discord_alerts` is on.
+
+| Queued by | Kind | Mention | Rendered as |
+|---|---|---|---|
+| `send_alert` (sent alerts only) | `alert` | `discord_mentions`: `down` for down and repeated, `new_devices` for new device and rejoin, `up` for up | `render.py`: one function per alert kind |
+| `restart_summary` | `restart_summary` | never (R15) | the chat summary's text |
+| `_record_no_data` in `checks.py` | `no_data` | never (R15) | the `no_data` entry's detail |
+| `send_quiet_hours_summary` | `quiet_summary` | always (R16) | every silent alert not yet summarized |
+
+In quiet hours every row is `silent` (Discord's suppress-notifications flag, `1 << 12`) and
+unmentioned; the alert rows get `summary_id` when the first check after quiet hours queues
+the summary. ntfy still holds and summarizes as before.
+
+The `discord` service (`bot.py`) makes one pass every 2 seconds (`run_pass`): while an
+unreachable period is open it only probes; otherwise `deliver_next` posts pending rows, then
+`edit_next` makes pending edits — one row per transaction, oldest `id` first. Each message is rendered when posted, from the records as
+they are then, with `discord_show_addresses` read at that moment: off leaves out the address
+fields and scrubs any IPv4 or hardware address from the text (`render.hide_addresses`). A
+message is one embed with an Open in Outpost link button to `web_url` + `/devices/<id>` (or
+`/activity`); Down uses `<t:unix:R>` so "16 minutes ago" keeps counting. Outcomes: posted
+(`discord_message_id`, `posted_at`, the connection's `last_delivered_at`); 401, 403 or 404 →
+`failed` with the reason in `note`; 429 → the service sleeps `retry_after` and retries the
+row (for posts and edits; no period opens); no answer or 5xx → an unreachable period opens
+(below). A row found after Disconnect or with the switch off is `skipped` with the reason.
+With `DISCORD_CLIENT=fake` the dev service logs each message and edit
+(`docker compose logs discord`).
+
+**One message per outage** (work order C, R19 to R22). `alert_up` calls
+`outbox.queue_outage_end` whether or not the Up alert was sent: the outage's Down row (the
+latest `pending` or `posted` row of its `down` alert) gets `edit_pending`, and the Up alert's
+row, if one was queued, gets `reply_to_id` and is posted with a `message_reference`. A muted
+device's Up is not sent, so only the edit happens. A Down is always posted as a Down; the edit
+re-renders it with `edit=True`, which renders an ended outage as "back up" with no mention
+and no flags. An edit answered 404 (deleted in Discord) or refused only sets `note` (R51).
+While the outage goes on nothing is posted again for it (R21).
+
+**Unreachable** (`backend/app/discord/unreachable.py`, R47 to R50, R57). The first
+`DiscordUnreachable` (connection error, timeout, 5xx) opens a `network_discord_unreachable_periods`
+row and marks every pending row `held`; rows queued while it is open are queued as `held`.
+Chat and ntfy never wait on Discord. Each pass then probes with `GET /users/@me/guilds`; any
+answer (even 401) runs `recover`: the period ends, a `discord_unreachable` Activity entry is
+written, held alert, restart-summary and No data rows become `caught_up` with `summary_id`
+set to one new `catch_up` row (mentioned when any listed alert's kind is on in "Mention me
+for"; silent and unmentioned in quiet hours), and each held `down` alert whose outage is
+still open gets a new unmentioned `alert` row after it (R49). A pending catch-up is never
+held, so it posts before the next one. Disconnecting while a period is open ends it and skips
+the held rows. `unreachable_since` feeds `GET network/monitor`
+(`discord_unreachable_since`, the notice under the header) and `GET network/discord`
+(`unreachable_since`, the Discord card); both are null when not connected.
+
+# Buttons in Discord
+
+PLAN-0002 work order D (R5, R23 to R31, R52, R55).
+
+- **Gateway** (`backend/app/discord/gateway.py`, written on `websockets`, no `discord.py`).
+  `Gateway.run_session` connects, identifies with intents `GUILDS | GUILD_MESSAGES |
+  MESSAGE_CONTENT` (33281), heartbeats on the interval from HELLO and when Discord sends op 1,
+  remembers `session_id`, `resume_gateway_url` and `seq` from READY, and resumes after op 7 or a
+  dropped connection. Close codes 4004 (token) and 4013/4014 (intents: Message Content is off
+  in the Developer Portal) raise `GatewayRefused`; `run` waits 60 s then tries again. `run`
+  ends a session when the stored token changes or Discord is disconnected. `bot.py` starts it
+  in a daemon thread; with `DISCORD_CLIENT=fake` there is no Gateway (the token is never read).
+- **Rendering** (`actions.py`, called from `outbox._render_alert` through a function-level
+  import, since `actions` needs `undo`, which imports `checks`, which imports `outbox`). Every
+  alert render, posted or edited, works out its buttons from the records: Down/repeated get
+  Mute 1 hour (Unmute and "Muted until … by <account>" while muted) and False alarm until
+  marked; an ended outage's edit drops Mute (R19). New device gets Name and keep and Not
+  recognized while New, plus the R31 footer pointing to Review; rejoin gets Name and keep; a
+  kept device's title becomes "Kept as <name>. Watched/Not watched.". The latest Activity entry
+  with `source = 'discord'` and this `alert_id` adds "<what>. Changed by <account> from Discord
+  at <time>." and Undo while available (never on an Undo or a mute), or the reason once not.
+  Buttons carry `custom_id` `outpost:<action>:<alert id>[:<entry id>]`.
+- **Handling** (`interactions.py`). `dispatcher` gives each `INTERACTION_CREATE` its own
+  transaction and answers through `DiscordClient.respond` (`POST
+  /interactions/{id}/{token}/callback`, no bot token). `handle` refuses, as an ephemeral reply
+  (flag 64), a press outside the channel, by anyone but `account_id` (R29), on a message that is
+  not an alert row, or on a removed device. Actions call `mute_device`, `mark_false_alarm`,
+  `mark_not_recognized`, `keep_devices` and `undo_change` with source `discord` and the alert.
+  Name and keep answers a form (callback 9; Label components holding a text input and a select;
+  action-row text inputs are also read). A change answers callback 7, the message rendered with
+  `edit=True`. An action that no longer applies (already muted, already kept, already a false
+  alarm, Undo unavailable) answers privately, changes nothing, and sets `edit_pending` so the
+  outbox edits the message to the device as it is now (R30).
+- **Chat in Outpost**: `GET chat/messages` alerts carry `handled: {activity_id, at, text,
+  undo}` from that latest Discord entry; `AlertCard` shows "<text> Changed from Discord at
+  <time>." with Undo (source `chat`).
+
+# Chat in Discord
+
+PLAN-0002 work order E (R4, R32 to R41). `backend/app/discord/channel_chat.py`.
+
+- **Reading.** `dispatcher` hands each `MESSAGE_CREATE` to a one-thread `ThreadPoolExecutor`
+  (`bot.start_gateway`), so a model call of up to `CHAT_TIMEOUT_SECONDS` never blocks the
+  Gateway heartbeat. `answer_in_own_transaction` runs `answer` in its own transaction.
+- **Who is answered.** `question_in` accepts only a typed message (type 0 or 19) from
+  `account_id`, not a bot or webhook, in the connection's server and channel. Anything else,
+  including the link code posted again, returns None: no reply, nothing stored.
+- **Answering.** `ask(..., source="discord")` inside a savepoint. Both messages get
+  `origin = 'discord'`; write tools reach the device functions with source `discord` through
+  `Context.source`, so Activity reads "Changed from Discord". The answer is queued as a
+  `chat_reply` outbox row with `in_reply_to` (the question's Discord id, posted as a
+  `message_reference`). `ChatOff` and `ModelUnavailable` roll the savepoint back and queue a
+  `chat_notice` row with the fixed `CHAT_OFF` or `UNAVAILABLE` text in `body`.
+- **Posting.** Chat rows (`CHAT_KINDS`) are posted even with `discord_alerts` off and are never
+  held: while Discord is unreachable they stay `pending` and post after recovery, outside the
+  catch-up. `render_reply` builds the message from the chat message as it is now: the answer as
+  `content`, an embed with "Field: ~~before~~ to **after**" lines and a "From:" line of
+  Markdown links to each record in Outpost (a screen pointer becomes only the Open in Outpost
+  link), and the buttons.
+- **Buttons** (`custom_id` `outpost:chat_undo|chat_neither:<chat message id>` or
+  `outpost:chat_pick:<chat message id>:<device id>`, handled by `interactions._chat_press`).
+  Undo takes back every change in the answer that can still be undone, newest first. A device
+  button calls `pick(..., source="discord")` and queues the new answer as a reply to the
+  matches message. Neither calls `pick` with no device: `matches.declined = true`, a "Neither"
+  question and a "Nothing was changed." answer are stored, nothing changes. Each press answers
+  callback 7 with the answer re-rendered: "Picked …", "Neither. Nothing was changed." or
+  "Undone." in the footer and no buttons left to press. Pick with chat off answers privately;
+  Undo and alert buttons work with chat off or the model down.
+- **R39.** Only `answer` and a Discord pick queue chat rows; `POST chat/messages` never does.
+- **Chat in Outpost** marks `origin = 'discord'` messages with a From Discord tag
+  (`MessageItem`); `MatchPicker` disables a declined request.
 
 # Measures
 
@@ -161,13 +315,59 @@ entry) to `sent_at` over sent `down` and `repeated` alerts; the median from the 
 No data minutes clipped to the window; and New devices waiting (Not recognized excluded).
 Test alerts count nowhere. Settings shows them in `frontend/src/pages/Measures.tsx`.
 
+`discord` (`read_discord_measures`, PRD-0002 R56) is null while Discord is not connected.
+Its window starts at the later of 30 days ago and `connected_at`. It holds: alerts posted
+(each alert once, at its first posted row) with the median from `sent_at` to that post;
+alerts held (alerts with a row queued in an unreachable period, which are left out of
+posted) and the catch-ups; the longest unreachable period clipped to the window; and
+posted alerts handled in Discord, meaning a change with source `discord` and the alert's
+`alert_id`, or a Discord change to the same device after the post and before the device's
+next posted alert. Settings shows them as four tiles under "Discord, since …".
+
+# Daily summary
+
+`backend/app/discord/daily_summary.py` (PRD-0002 R42 to R46, R58). `tick` in
+`app/network/monitor.py` calls `write_due_summary` on every pass once the range is
+confirmed. The summary is due at `daily_summary_time` today in `TZ`. Once due, if no
+`network_daily_summaries` row exists for yesterday, it writes in that one transaction: the
+chat message (kind `daily_summary`, on time whatever Discord does), the `daily_summary`
+Activity entry, the summary row, and a `daily_summary` outbox row. The outbox row is held
+like an alert while a period is open, mentions per `discord_mentions.daily_summary`, and is
+silent in quiet hours. While `daily_summary_enabled` is off or Discord is not connected it
+writes nothing anywhere (PLAN-0002 Q6). The summary is posted even with `discord_alerts`
+off, because it has its own switch.
+
+- **Content** (`build`): the day is midnight to midnight in `TZ`. It covers watched devices
+  up now, down periods overlapping the day, devices first seen that day with their review
+  state, New devices waiting and the oldest one's wait, and merged No data time. A day with
+  no outage, no new device and no No data is the one-line `body` form; otherwise there are
+  five `fields`. The row keeps what it said, so a late post says the same.
+- **Review button**: a link button to `/review` while `waiting` > 0. Chat reads the same
+  count from `MessageRead.summary` (`SummaryCard.tsx`).
+- **Late and skipped** (R58): `unreachable.recover` marks the held row `caught_up`, keeps the
+  summary out of the catch-up, and queues a new row after it with the period's id. That id
+  is what makes the renderer add "Due at … Posted late" and what makes `settle_summary` set
+  `posted_late`. Writing the next summary first skips any summary row still `held`, recording
+  the summary as `skipped` with a note.
+- **Status**: `settle_summary` in `outbox.py` copies each post's outcome onto the summary
+  (`posted`, `posted_late`, or `skipped` with the note). Activity shows it as
+  `daily_summary` (`summary_outcomes` in `outcomes.py`).
+
 # Activity
 
 `backend/app/network/activity.py`: `GET network/activity?kind=&device=&limit=&offset=`
-(kinds `all`, `state`, `new`, `changes` — source web or chat — and `monitor`; newest first,
+(kinds `all`, `state`, `new`, `changes` — source web, chat or discord — `monitor`, and
+`discord` — kinds `daily_summary` and `discord_unreachable`, or source discord; newest first,
 404 for an unknown device) returns each entry with its alert, the restart summary time, or
-`no_alert` saying why none was considered. `POST network/alerts/{id}/false-alarm` marks a sent
-alert (409 if it was not sent; marking twice keeps the first time). The UI is
+`no_alert` saying why none was considered. Each alert carries `discord`
+(`app/discord/outcomes.py`, R53): the status of its first outbox row (`pending`, `posted`,
+`held`, `caught_up`, `not_posted`), `posted_at` (for `caught_up`, the catch-up's), `silent`,
+`mentioned`, `reply`, `edited_at`, `note`; null when nothing was queued. `POST network/alerts/{id}/false-alarm` marks a sent
+alert (409 if it was not sent; marking twice keeps the first time) and writes an undoable
+`alert_false_alarm` entry with source `web` (PLAN-0002 Q5). Activity tags Discord changes
+"Changed from Discord", summaries "Daily summary" and unreachable periods "Discord". A
+summary entry carries `daily_summary`: `pending`, `held`, `posted`, `posted_late` or
+`not_posted`, with `due_at`, `posted_at`, `silent`, `mentioned` and `note`. The UI is
 `frontend/src/pages/Activity.tsx` with `components/ActivityWhat.tsx` and `AlertCell.tsx`.
 Activity reads `?kind=` and `?device=` from the address, which chat's source links use.
 
@@ -179,16 +379,19 @@ Activity reads `?kind=` and `?device=` from the address, which chat's source lin
 |---|---|
 | `model.py` | `ChatModel.reply`: one POST to Ollama's `/api/chat` with the tools, `think: false`, temperature 0. Any failure, including 404 for a model not pulled, is `ModelUnavailable`. |
 | `tools.py` | Read tools (`list_devices`, `find_device`, `find_address`, `device_outages`, `activity`) return records with ids and a `Source` each; write tools (`rename_device`, `keep_device`, `mark_not_recognized`, `set_watched`, `set_down_after`, `mute_device`) call the web's service functions with source `chat`; `web_only` answers remove and settings requests with the screen. No tool removes a device or changes a setting. A write to one of several devices a read found this turn, which Chris's message does not name, returns the matches instead (R48). |
-| `service.py` | `ask` runs the loop (at most 6 model calls). A write that names several devices ends the turn with `matches` and changes nothing; `pick` applies the stored call to the chosen device without the model. With no records, no change and no `web_only`, the answer is the fixed `CANNOT_ANSWER`, whatever the model wrote. |
+| `service.py` | `ask` runs the loop (at most 6 model calls). A write that names several devices ends the turn with `matches` and changes nothing; `pick` applies the stored call to the chosen device without the model (no device: Neither, from Discord). Both take `source` (`chat` or `discord`), which sets `origin` and the Activity source. With no records, no change and no `web_only`, the answer is the fixed `CANNOT_ANSWER`, whatever the model wrote. |
 | `routes.py` | `GET/POST chat/messages`, `POST chat/messages/{id}/pick`. 409 while `chat_enabled` is off, 503 when the model fails (the transaction rolls back, so the question is not stored). |
 
 `run_check` writes one `first_scan` chat message on the first scan (R2). Alerts are written to
 `chat_messages` whatever `chat_enabled` says, so turning chat on shows them at their sent time.
 
 Undo (`backend/app/network/undo.py`, `POST network/activity/{id}/undo` with `{source}`): an
-entry of kind `device_changed`, `device_muted`, `device_kept` or `device_not_recognized` from
-`web` or `chat` is undoable until a later such entry on the device sets one of its fields
-(`after` keys overlap). Undo writes a `device_changed` entry with `undoes_id`, so the original
+entry of kind `device_changed`, `device_muted`, `device_kept`, `device_not_recognized` or
+`alert_false_alarm` from `web`, `chat` or `discord` is undoable until a later such entry on the
+device sets one of its fields (`after` keys overlap; `false_alarm_at` only counts for the same
+`alert_id`). Undoing a false alarm clears the alert's `false_alarm_at`, so the false-alarm
+figure drops. The Route accepts only `web` and `chat`; Discord's Undo comes over the Gateway.
+Undo writes a `device_changed` entry with `undoes_id` and the original's `alert_id`, so the original
 then reads "Undone.". Removing a device deletes its entries; a missing entry that a chat
 message lists answers 409 "the device was removed". `GET network/activity` and chat messages
 carry `undo: {available, reason}`.

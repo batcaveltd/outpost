@@ -14,6 +14,9 @@ from sqlalchemy.orm import Session
 
 from app.auth.deps import current_account
 from app.db import get_session
+from app.discord.client import DiscordClient
+from app.discord.routes import get_discord_client
+from app.discord.unreachable import unreachable_since
 from app.network.activity import (
     PAGE_MAX,
     ActivityFilter,
@@ -25,7 +28,7 @@ from app.network.activity import (
     list_activity,
     mark_false_alarm,
 )
-from app.network.alerts import default_notifier, send_test_alert
+from app.network.alerts import SendTestResults, default_notifier, send_test_alert
 from app.network.checks import monitor_state
 from app.network.devices import (
     DeviceConflict,
@@ -37,7 +40,6 @@ from app.network.devices import (
     DeviceUpdate,
     MuteRequest,
     Overview,
-    Source,
     list_devices,
     mute_device,
     read_device,
@@ -80,6 +82,9 @@ class MonitorStatus(BaseModel):
     check_interval_seconds: int
     last_check_finished_at: datetime | None
     seconds_since_last_check: int | None
+    # Since when Discord has not been reachable, for the notice under the header
+    # (PRD-0002 R50); null while it is, or while Discord is not connected.
+    discord_unreachable_since: datetime | None
 
 
 class RangeConfirm(BaseModel):
@@ -117,6 +122,7 @@ def read_monitor_status(session: Session, now: datetime) -> MonitorStatus:
         seconds_since_last_check=(
             max(0, int((now - finished).total_seconds())) if finished is not None else None
         ),
+        discord_unreachable_since=unreachable_since(session),
     )
 
 
@@ -268,7 +274,8 @@ class UndoRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # Where Chris pressed Undo: its Activity entry (web) or the change's message in chat.
-    source: Source = "web"
+    # Discord's Undo arrives over the Gateway, never through this route.
+    source: Literal["web", "chat"] = "web"
 
 
 @router.post("/activity/{activity_id}/undo")
@@ -294,12 +301,21 @@ def get_notifier() -> Notifier:
     return default_notifier()
 
 
+class TestAlertRead(AlertRead):
+    """The test alert, with what happened in chat, in Discord and at ntfy (R18)."""
+
+    results: SendTestResults
+
+
 @router.post("/alerts/test", status_code=status.HTTP_201_CREATED)
 def post_test_alert(
-    session: Session = Depends(get_session), notifier: Notifier = Depends(get_notifier)
-) -> AlertRead:
+    session: Session = Depends(get_session),
+    notifier: Notifier = Depends(get_notifier),
+    discord: DiscordClient = Depends(get_discord_client),
+) -> TestAlertRead:
     settings = read_settings(session).values
-    return alert_read(send_test_alert(session, settings, notifier, datetime.now(UTC)))
+    alert, results = send_test_alert(session, settings, notifier, datetime.now(UTC), discord)
+    return TestAlertRead(**alert_read(alert).model_dump(), results=results)
 
 
 @router.get("/measures")
@@ -310,7 +326,7 @@ def get_measures(session: Session = Depends(get_session)) -> Measures:
 @router.post("/alerts/{alert_id}/false-alarm")
 def post_false_alarm(alert_id: UUID, session: Session = Depends(get_session)) -> AlertRead:
     try:
-        return mark_false_alarm(session, alert_id, datetime.now(UTC))
+        return mark_false_alarm(session, alert_id, datetime.now(UTC), "web")
     except AlertNotFound as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such alert") from error
     except AlertNotSent as error:

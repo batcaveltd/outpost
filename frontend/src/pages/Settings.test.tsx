@@ -15,6 +15,11 @@ const DEFAULTS: NetworkSettings = {
   quiet_hours: null,
   chat_enabled: true,
   retention_months: 12,
+  discord_alerts: true,
+  discord_mentions: { down: true, new_devices: true, up: false, daily_summary: false },
+  discord_show_addresses: true,
+  daily_summary_enabled: true,
+  daily_summary_time: "08:00:00",
 };
 
 const NEVER_CHANGED = Object.fromEntries(Object.keys(DEFAULTS).map((key) => [key, null]));
@@ -39,11 +44,44 @@ const MEASURES = {
   review: { waiting: 2, oldest_since: null },
 };
 
+const DISCORD_URL = "/api/v1/network/discord";
+const NOT_CONNECTED = {
+  status: "not_connected",
+  secret_saved_at: null,
+  server: null,
+  channel: null,
+  account: null,
+  link_code: null,
+  web_url: null,
+  connected_at: null,
+  last_delivered_at: null,
+};
+
+const CONNECTED = {
+  ...NOT_CONNECTED,
+  status: "connected",
+  secret_saved_at: "2026-12-14T12:00:00Z",
+  server: { id: "1", name: "Home" },
+  channel: { id: "2", name: "network" },
+  account: { id: "3", name: "chris" },
+  web_url: "http://192.168.1.10:8080",
+  connected_at: "2026-12-14T12:00:00Z",
+};
+
 type Handler = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** Stub `fetch`: the measures route answers `MEASURES`, every other call goes to `handler`. */
-function stubFetch(handler: Handler, measures: Handler = async () => reply(200, MEASURES)) {
-  const mock = vi.fn((url: string, init?: RequestInit) => (url === MEASURES_URL ? measures(url, init) : handler(url, init)));
+/** Stub `fetch`: the measures route answers `MEASURES` and the Discord route reads `discord`
+ * (Not connected by default); every other call goes to `handler`. */
+function stubFetch(
+  handler: Handler,
+  measures: Handler = async () => reply(200, MEASURES),
+  discord: object = NOT_CONNECTED,
+) {
+  const mock = vi.fn((url: string, init?: RequestInit) => {
+    if (url === MEASURES_URL) return measures(url, init);
+    if (url === DISCORD_URL) return Promise.resolve(reply(200, discord));
+    return handler(url, init);
+  });
   vi.stubGlobal("fetch", mock);
   return mock;
 }
@@ -80,7 +118,7 @@ it("shows every setting with its value", async () => {
   expect(
     (screen.getByLabelText("Alert me each time a device I did not recognize rejoins") as HTMLInputElement).checked,
   ).toBe(true);
-  expect((screen.getByLabelText("A notification on my phone") as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByLabelText("A notification on my phone, through ntfy") as HTMLInputElement).checked).toBe(true);
   expect((screen.getByLabelText("Chat is on") as HTMLInputElement).checked).toBe(true);
   expect((screen.getByLabelText("Quiet hours") as HTMLInputElement).checked).toBe(true);
   expect((screen.getByLabelText("From") as HTMLInputElement).value).toBe("23:00");
@@ -192,6 +230,11 @@ const TEST_ALERT = {
   channel_note: null,
   combined_count: null,
   false_alarm_at: null,
+  results: {
+    chat: { outcome: "sent", text: "sent" },
+    discord: { outcome: "sent", text: "posted to # network" },
+    ntfy: { outcome: "sent", text: "sent" },
+  },
 };
 
 it("shows the five figures for the last 30 days", async () => {
@@ -220,7 +263,9 @@ it("sends a test alert and confirms it was sent", async () => {
 
   fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
 
-  expect((await screen.findByRole("status")).textContent).toBe("Test alert sent to chat and to your phone.");
+  expect((await screen.findByRole("status")).textContent).toBe(
+    "Chat: sent. Discord: posted to # network. ntfy: sent.",
+  );
   const post = fetchMock.mock.calls.find(([url]) => url === TEST_URL);
   expect(post?.[1]?.method).toBe("POST");
   // Sending a test does not save the form.
@@ -232,6 +277,11 @@ it("says why a test alert did not reach the phone", async () => {
     ...TEST_ALERT,
     channel_posted_at: null,
     channel_note: "Not posted: no notification channel is set in Settings.",
+    results: {
+      ...TEST_ALERT.results,
+      discord: { outcome: "off", text: "not connected" },
+      ntfy: { outcome: "off", text: "no topic URL set" },
+    },
   };
   stubFetch(vi.fn(async (url: string) => (url === TEST_URL ? reply(201, unposted) : reply(200, read()))));
   render(<Settings />);
@@ -239,7 +289,7 @@ it("says why a test alert did not reach the phone", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
 
   expect((await screen.findByRole("status")).textContent).toBe(
-    "Test alert sent to chat. Not posted: no notification channel is set in Settings.",
+    "Chat: sent. Discord: not connected. ntfy: no topic URL set.",
   );
 });
 
@@ -254,4 +304,94 @@ it("shows an error when the test alert cannot be sent", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
 
   expect((await screen.findByRole("alert")).textContent).toBe("The test alert was not sent: Internal Server Error");
+});
+
+it("shows the Discord card, not connected until the owner connects it", async () => {
+  stubFetch(vi.fn(async () => reply(200, read())));
+  render(<Settings />);
+
+  const card = await screen.findByRole("region", { name: "Discord" });
+  expect(await within(card).findByText("Not connected")).toBeTruthy();
+  expect(within(card).getByLabelText("Connection secret")).toBeTruthy();
+});
+
+it("lists Discord under Send alerts to, off until Discord is connected", async () => {
+  stubFetch(vi.fn(async () => reply(200, read())));
+  render(<Settings />);
+
+  const discord = (await screen.findByLabelText("Discord, once it is connected below")) as HTMLInputElement;
+  expect(discord.checked).toBe(false);
+  expect(discord.disabled).toBe(true);
+});
+
+it("names the channel on the Discord switch once connected, and saves turning it off", async () => {
+  const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
+    init?.method === "PUT" ? reply(200, read({ discord_alerts: false })) : reply(200, read()),
+  );
+  stubFetch(fetchMock, undefined, CONNECTED);
+  render(<Settings />);
+
+  const discord = (await screen.findByLabelText("Discord, # network")) as HTMLInputElement;
+  expect(discord.checked).toBe(true);
+  expect(screen.getByText("With ntfy and Discord both on, your phone gets each alert twice.")).toBeTruthy();
+  fireEvent.click(discord);
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+  expect((await screen.findByRole("status")).textContent).toBe("Settings saved.");
+  const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+  expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({ discord_alerts: false });
+});
+
+it("shows Mention me for and the address switch in the In Discord card, and saves them", async () => {
+  const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
+    init?.method === "PUT" ? reply(200, read()) : reply(200, read()),
+  );
+  stubFetch(fetchMock);
+  render(<Settings />);
+
+  const card = await screen.findByRole("region", { name: "In Discord" });
+  expect(within(card).getByText("Mention me for")).toBeTruthy();
+  const checked = (name: string) => (within(card).getByLabelText(name) as HTMLInputElement).checked;
+  expect(checked("Down alerts")).toBe(true);
+  expect(checked("New and Not recognized devices")).toBe(true);
+  expect(checked("Up alerts")).toBe(false);
+  expect(checked("The daily summary")).toBe(false);
+  expect(checked("Show IP and hardware addresses in Discord messages")).toBe(true);
+
+  fireEvent.click(within(card).getByLabelText("Up alerts"));
+  fireEvent.click(within(card).getByLabelText("Show IP and hardware addresses in Discord messages"));
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+  await screen.findByText("Settings saved.");
+  const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+  expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
+    discord_mentions: { down: true, new_devices: true, up: true, daily_summary: false },
+    discord_show_addresses: false,
+  });
+});
+
+it("shows the daily summary switch and time in the In Discord card, and saves them", async () => {
+  const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
+    init?.method === "PUT" ? reply(200, read()) : reply(200, read()),
+  );
+  stubFetch(fetchMock);
+  render(<Settings />);
+
+  const card = await screen.findByRole("region", { name: "In Discord" });
+  const on = within(card).getByLabelText("Post a summary of the day before") as HTMLInputElement;
+  const time = within(card).getByLabelText("Summary time") as HTMLInputElement;
+  expect(on.checked).toBe(true);
+  expect(time.value).toBe("08:00");
+
+  fireEvent.change(time, { target: { value: "07:30" } });
+  fireEvent.click(on);
+  expect(time.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+  await screen.findByText("Settings saved.");
+  const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
+  expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
+    daily_summary_enabled: false,
+    daily_summary_time: "07:30:00",
+  });
 });

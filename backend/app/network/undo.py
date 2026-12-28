@@ -1,4 +1,8 @@
-"""Undo for a change Chris made, from chat or from its Activity entry (R47, R65).
+"""Undo for a change Chris made, from chat, from its Activity entry or from Discord (R47, R65,
+PRD-0002 R27, R52).
+
+A false alarm is a change too (PLAN-0002 Q5): its entry lists the alert's `false_alarm_at`
+and names the alert by `alert_id`, and Undo clears it.
 
 A change is undoable while no value it set has been changed again and its device still
 exists; there is no time limit. Undo restores every value the change listed and is itself a
@@ -23,11 +27,17 @@ from sqlalchemy.orm import Session
 from app.chat.models import ChatMessage
 from app.network.checks import display_name
 from app.network.devices import Source, record_change, set_watched
-from app.network.models import Activity, Device
+from app.network.models import Activity, Alert, Device
 
-# Entries that set values on a device, and so can be undone.
-UNDOABLE_KINDS = ("device_changed", "device_muted", "device_kept", "device_not_recognized")
-CHANGE_SOURCES = ("web", "chat")
+# Entries that set values on a device or on one of its alerts, and so can be undone.
+UNDOABLE_KINDS = (
+    "device_changed",
+    "device_muted",
+    "device_kept",
+    "device_not_recognized",
+    "alert_false_alarm",
+)
+CHANGE_SOURCES = ("web", "chat", "discord")
 
 FIELD_WORDS = {
     "name": "name",
@@ -36,9 +46,13 @@ FIELD_WORDS = {
     "watched": "watched setting",
     "down_after_minutes": "down-after time",
     "muted_until": "mute",
+    # An alert's value, not the device's: the entry's `alert_id` says which alert.
+    "false_alarm_at": "false alarm",
 }
+ALERT_FIELDS = ("false_alarm_at",)
 
 REMOVED = "Undo is no longer available: the device was removed."
+ALERT_GONE = "Undo is no longer available: the alert is no longer kept."
 NOT_UNDOABLE = "This entry is not a change that can be undone."
 
 
@@ -122,7 +136,11 @@ def undo_states(session: Session, entries: Sequence[Activity]) -> dict[UUID, Und
         for other in later:
             if other.device_id != entry.device_id or other.at <= entry.at:
                 continue
-            overlap = [key for key in (other.after or {}) if key in fields]
+            overlap = [
+                key
+                for key in (other.after or {})
+                if key in fields and (key not in ALERT_FIELDS or other.alert_id == entry.alert_id)
+            ]
             if not overlap:
                 continue
             if other.undoes_id == entry.id:
@@ -148,16 +166,19 @@ def _listed_in_chat(session: Session, activity_id: UUID) -> bool:
     )
 
 
-def _current(device: Device, key: str) -> Any:
-    value = getattr(device, key)
+def _current(device: Device, alert: Alert | None, key: str) -> Any:
+    value = getattr(alert if key in ALERT_FIELDS else device, key)
     return value.isoformat() if isinstance(value, datetime) else value
 
 
-def _restore(session: Session, device: Device, key: str, value: Any, now: datetime) -> None:
+def _restore(
+    session: Session, device: Device, alert: Alert | None, key: str, value: Any, now: datetime
+) -> None:
     if key == "watched":
         set_watched(session, device, bool(value), now)
-    elif key == "muted_until":
-        device.muted_until = datetime.fromisoformat(value) if value is not None else None
+    elif key in ("muted_until", "false_alarm_at"):
+        target = alert if key in ALERT_FIELDS else device
+        setattr(target, key, datetime.fromisoformat(value) if value is not None else None)
     else:
         setattr(device, key, value)
 
@@ -178,9 +199,12 @@ def undo_change(session: Session, activity_id: UUID, now: datetime, source: Sour
     if device is None:
         raise UndoUnavailable(REMOVED)
     restore = {change.field: change.before for change in value_changes(entry)}
-    current = {key: _current(device, key) for key in restore}
+    alert = session.get(Alert, entry.alert_id) if entry.alert_id is not None else None
+    if alert is None and any(key in ALERT_FIELDS for key in restore):
+        raise UndoUnavailable(ALERT_GONE)
+    current = {key: _current(device, alert, key) for key in restore}
     for key, value in restore.items():
-        _restore(session, device, key, value, now)
+        _restore(session, device, alert, key, value, now)
     device.updated_at = now
     undo = record_change(
         session,
@@ -191,6 +215,8 @@ def undo_change(session: Session, activity_id: UUID, now: datetime, source: Sour
         restore,
         now,
         source,
+        # The Undo belongs to the same alert, so the alert's Discord message can show it.
+        entry.alert_id,
     )
     undo.undoes_id = entry.id
     session.flush()

@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: outpost data model
-description: Which tables does outpost have, what does each row mean, which invariants does the database enforce, and what does retention delete?
+description: Which tables does outpost have (including the Discord messages, unreachable periods and daily summaries), what does each row mean, which invariants does the database enforce, and what does retention delete?
 tags: [data-model, database]
 generated: { by: claude-code/claude-opus-5-5, at: '2026-12-23T14:30:00Z' }
 status: draft
@@ -24,10 +24,36 @@ All instants are `timestamptz`; keys are `uuid` unless noted. Network tables car
 | `network_no_data_periods` | `0004` | A stretch with no data: `reason` `monitor_off` (heartbeat gap) or `gateway_silent` (router did not answer) | One open period per reason (partial unique index) |
 | `network_activity` | `0004`, `0005` | An Activity entry: `at`, `kind`, `device_id` or `no_data_period_id`, `detail`, `source` (`monitor`, `web`, `chat`), `before` and `after` (JSONB). Monitor kinds: `device_new`, `ip_changed`, `state_changed`, `no_data`. Kinds for Chris's changes (`0005`): `device_kept`, `device_changed`, `device_merged`, `device_not_recognized`, `device_muted`, `device_removed` | `CHECK` on kind and source; `kind` indexed; FKs cascade, so a `device_removed` entry has no `device_id` and keeps the name and hardware addresses in `before`. `0006` adds `device_rejoined` (a Not recognized device back after more than its down-after time) |
 | `network_alerts` | `0006`, `0008` | An alert considered for one Activity entry: `kind` (`down`, `up`, `new_device`, `rejoin`, `repeated`; `0008` adds `test`), `text`, `changed_at` (scan start), `sent_at` or `reason_not_sent`, `channel_posted_at` or `channel_note`, `combined_count`, `false_alarm_at` | `activity_id` `UNIQUE`, FK cascade; `CHECK`s: exactly one of `sent_at` and `reason_not_sent`; posted and false alarm only if sent; `combined_count` (≥ 2) set exactly for `repeated` |
-| `chat_messages` | `0006`, `0007` | A message in chat: `at`, `author` (`outpost`, `chris`), `kind` (`alert`, `summary`; `0007` adds `first_scan`, `question`, `answer`), `text`, `sources` (JSONB list of `{kind, label, link, ids}`: the records an answer came from), `changes` (JSONB list of `{activity_id, device_id, device_name, values: [{field, before, after}]}`), `matches` (`0007`, JSONB: `{query, tool, arguments, devices, picked}` for a request that matched several devices), `alert_id`, `activity_id` (the `no_data` entry a restart summary is about) | `CHECK` on author and kind; FKs set null when the alert or entry is deleted; `alert_id` `UNIQUE`. An answer's `at` is 1 ms after its question's, so the two sort in order |
+| `chat_messages` | `0006`, `0007` | A message in chat: `at`, `author` (`outpost`, `chris`), `kind` (`alert`, `summary`; `0007` adds `first_scan`, `question`, `answer`), `text`, `sources` (JSONB list of `{kind, label, link, ids}`: the records an answer came from), `changes` (JSONB list of `{activity_id, device_id, device_name, values: [{field, before, after}]}`), `matches` (`0007`, JSONB: `{query, tool, arguments, devices, picked}` for a request that matched several devices, plus `declined: true` once Neither was pressed in Discord), `origin` (`0013`: `web` or `discord`, default `web` — where a question or answer was asked), `alert_id`, `activity_id` (the `no_data` entry a restart summary is about) | `CHECK` on author, kind and origin; FKs set null when the alert or entry is deleted; `alert_id` `UNIQUE`. An answer's `at` is 1 ms after its question's, so the two sort in order |
+
+| `network_discord_connection` | `0009` | The one Discord connection (PRD-0002 R1 to R3): `bot_token` (the connection secret, plain text, never returned or logged), `token_saved_at`, `server_id`/`server_name`, `channel_id`/`channel_name`, `web_url` (the browser origin for Open in Outpost links), `account_id`/`account_name` (the linked account), `link_code` (the one-time code waiting to be posted), `connected_at`, `last_delivered_at`. No row means not connected; Disconnect deletes it | Single row (`singleton` unique and `CHECK`). `CHECK`s: each id with its name; a channel only with a server and a `web_url`; an account only with a channel, and `connected_at` set exactly when an account is linked |
+| `network_discord_messages` | `0010` | The Discord outbox (PRD-0002 R10 to R18): one row per message for the channel. `id` is a `bigint` identity and orders delivery (every row of one check shares `queued_at`). `kind` (`alert`, `test`, `restart_summary`, `no_data`, `quiet_summary`; `0011` adds `catch_up`; `0013` adds `chat_reply` — an answer to a question asked in the channel — and `chat_notice` — a fixed reply, chat off or model down, whose text is in `body`) with the row it is about: `alert_id`, `chat_message_id` or `no_data_period_id`. `status` (`pending`, `posted`, `held` — queued while Discord was unreachable, `caught_up` — listed in a catch-up, `failed`, `skipped`), `silent`, `mentioned`, `discord_message_id`, `queued_at`, `posted_at`, `note` (why not posted, or why an edit was not made). `summary_id`: the message that listed this one — the quiet-hours summary for a silent alert, the catch-up for a held one. `reply_to_id`: the Down message an Up alert replies to. `edit_pending`/`edited_at`: the posted Down message must be / was edited because its outage ended. `unreachable_period_id` (`0011`): the period it was held in; for `catch_up`, the period it reports. `in_reply_to` (`0013`): the Discord id of the owner's message a chat row answers | `CHECK`s: kind and status in their lists; `alert_id` exactly for `alert` and `test`, `chat_message_id` exactly for `restart_summary` and `chat_reply`, `body` exactly for `chat_notice`, `no_data_period_id` exactly for `no_data`; `posted_at` exactly when `posted`; never both silent and mentioned. `discord_message_id` unique. FKs indexed and cascade from what the row is about (`unreachable_period_id` sets null); partial indexes on pending rows and on pending edits. An alert can have two `alert` rows: the held one (`caught_up`) and the outage message posted after the catch-up (R49) |
+| `network_discord_unreachable_periods` | `0011` | A stretch when Outpost could not reach Discord (PRD-0002 R47 to R50): `started_at` (the first failed call), `ended_at` (the first probe Discord answered; null while open) | At most one open (unique partial index on `(ended_at IS NULL)`); `CHECK` order |
+
+`0011` also adds the Activity kind `discord_unreachable`: one entry per ended unreachable
+period, `at` its start, source `monitor`, no device.
 
 `0007` also adds `network_activity.undoes_id`: the change an Undo reversed (FK to
 `network_activity`, set null on delete, indexed, `CHECK undoes_id <> id`).
+
+`0012` (PLAN-0002 work order D) adds the source `discord` (a button in the Discord channel),
+the kind `alert_false_alarm` (an alert marked a false alarm from any source: `before`/`after`
+hold `false_alarm_at`, undoable), and `network_activity.alert_id`: the alert a change was made
+from (FK to `network_alerts`, set null on delete, indexed). Discord changes and false alarms set
+it; an Undo copies it from the entry it undid.
+
+`0014` (PLAN-0002 work order F, the daily summary):
+
+- `network_daily_summaries`: one row per day summarized (`day` `UNIQUE`). It holds `due_at`
+  (indexed), what it said (`title`; `body` for a quiet day; `fields` JSONB
+  `[[label, value], …]`; `text`, as chat shows it), `waiting` (New devices then, `CHECK >= 0`,
+  for the Review button), `status` (`pending`, `posted`, `posted_late`, `skipped`;
+  `CHECK`: posted or posted late exactly when `posted_at` is set), `note`, and
+  `chat_message_id` and `activity_id` (FKs, set null, indexed).
+- `network_discord_messages` gains kind `daily_summary` and `daily_summary_id` (FK, cascade,
+  indexed), with `CHECK ((kind = 'daily_summary') = (daily_summary_id IS NOT NULL))`.
+  A late summary's row carries `unreachable_period_id`.
+- `network_activity` and `chat_messages` gain the kind `daily_summary`.
 
 `0008` (work order F):
 
@@ -40,7 +66,7 @@ All instants are `timestamptz`; keys are `uuid` unless noted. Network tables car
 - Indexes on `network_state_periods.ended_at` and `network_no_data_periods.ended_at`, which
   retention filters by.
 
-`0009` (WiFi networks, filled only when `UNIFI_URL` is set):
+`0015` (WiFi networks, filled only when `UNIFI_URL` is set):
 
 - `network_addresses.ssid`: the WiFi network the address was on when it last answered. Null
   when it answered without being a WiFi client. A silent address keeps its last one.
@@ -53,12 +79,17 @@ All instants are `timestamptz`; keys are `uuid` unless noted. Network tables car
 than `retention_months`: `network_checks` by `started_at`, `network_activity` by `at`
 (cascading its alerts), state and No data periods by `ended_at` (open ones are kept until
 they end, and a kept No data period keeps its Activity entry), `network_alerts` by
-`changed_at`, and `chat_messages` by `at`. Devices, addresses, IP history and settings are
-never deleted by retention.
+`changed_at`, and `chat_messages` by `at`. Devices, addresses, IP history, settings and the
+Discord connection are never deleted by retention. `network_discord_messages` rows go with
+the alert, chat message, No data period or daily summary they are about (cascade), and the
+rest by `queued_at`. `network_daily_summaries` go by `due_at`, and unreachable periods by
+`ended_at`; an open one is kept.
 
 # How Chris's changes write these rows
 
 - Keep: `review_state` → `kept`, the name, `watched`; one `device_kept` entry.
+- False alarm: sets `network_alerts.false_alarm_at` once; one `alert_false_alarm` entry with
+  `alert_id`. Its Undo sets `false_alarm_at` back to null.
 - Merge: the device's `network_addresses` rows (with their IP history) and its Activity
   entries move to the kept device; its own state periods are deleted with it. One
   `device_merged` entry lists the hardware addresses before and after.
@@ -86,4 +117,8 @@ Defaults and ranges are in `NetworkSettings` (`backend/app/network/settings.py`)
 `down_after_minutes` (3), `repeated_outage_limit` (3 per rolling hour),
 `watch_new_devices` (false), `alert_on_not_recognized_rejoin` (true),
 `phone_notifications` (true), `ntfy_topic_url` (https, null), `quiet_hours`
-(`{start, end}` or null), `chat_enabled` (true), `retention_months` (12).
+(`{start, end}` or null), `chat_enabled` (true), `retention_months` (12),
+`discord_alerts` (true; nothing is posted until Discord is connected), `discord_mentions`
+(`{down: true, new_devices: true, up: false, daily_summary: false}`, sent whole),
+`discord_show_addresses` (true), `daily_summary_enabled` (true), `daily_summary_time`
+(`08:00:00`, in `TZ`).

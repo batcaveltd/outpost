@@ -82,6 +82,24 @@ services:
       timeout: 3s
       retries: 12
 
+  # Posts alerts to the Discord channel once Discord is connected in Settings (PLAN-0002).
+  # Outbound only: it calls Discord's API over HTTPS and nothing calls it.
+  discord:
+    image: outpost-api:prod
+    command: ["python", "-m", "app.discord.bot"]
+    restart: unless-stopped
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgresql+psycopg://outpost:${POSTGRES_PASSWORD}@db:5432/outpost
+    depends_on:
+      db: { condition: service_healthy }
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.discord.bot", "--healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+
   # The local chat model server (PLAN-0001 Q3). No published port. Pull the model once:
   #   docker compose -f infra/compose.prod.yaml exec ollama ollama pull qwen3:8b
   ollama:

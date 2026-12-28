@@ -2,6 +2,9 @@ import { isRecord, request } from "./client";
 
 export type QuietHours = { start: string; end: string };
 
+/** Which Discord messages mention the linked account (R14). */
+export type DiscordMentions = { down: boolean; new_devices: boolean; up: boolean; daily_summary: boolean };
+
 export type NetworkSettings = {
   network_range: string | null;
   check_interval_seconds: number;
@@ -14,6 +17,12 @@ export type NetworkSettings = {
   quiet_hours: QuietHours | null;
   chat_enabled: boolean;
   retention_months: number;
+  discord_alerts: boolean;
+  discord_mentions: DiscordMentions;
+  discord_show_addresses: boolean;
+  /** The daily summary of the day before (PRD-0002 R42, R46), at this time: "08:00:00". */
+  daily_summary_enabled: boolean;
+  daily_summary_time: string;
 };
 
 export type SettingsRead = {
@@ -35,6 +44,12 @@ function bool(source: Record<string, unknown>, key: string): boolean {
   return value;
 }
 
+function str(source: Record<string, unknown>, key: string): string {
+  const value = source[key];
+  if (typeof value !== "string") throw new Error(BAD);
+  return value;
+}
+
 function strOrNull(source: Record<string, unknown>, key: string): string | null {
   const value = source[key];
   if (value !== null && typeof value !== "string") throw new Error(BAD);
@@ -47,6 +62,16 @@ function quietHours(value: unknown): QuietHours | null {
     throw new Error(BAD);
   }
   return { start: value.start, end: value.end };
+}
+
+function mentions(value: unknown): DiscordMentions {
+  if (!isRecord(value)) throw new Error(BAD);
+  return {
+    down: bool(value, "down"),
+    new_devices: bool(value, "new_devices"),
+    up: bool(value, "up"),
+    daily_summary: bool(value, "daily_summary"),
+  };
 }
 
 export function parseSettings(body: unknown): SettingsRead {
@@ -64,6 +89,11 @@ export function parseSettings(body: unknown): SettingsRead {
     quiet_hours: quietHours(v.quiet_hours),
     chat_enabled: bool(v, "chat_enabled"),
     retention_months: num(v, "retention_months"),
+    discord_alerts: bool(v, "discord_alerts"),
+    discord_mentions: mentions(v.discord_mentions),
+    discord_show_addresses: bool(v, "discord_show_addresses"),
+    daily_summary_enabled: bool(v, "daily_summary_enabled"),
+    daily_summary_time: str(v, "daily_summary_time"),
   };
   const changedAt: SettingsRead["changedAt"] = {};
   for (const key of Object.keys(values) as (keyof NetworkSettings)[]) {

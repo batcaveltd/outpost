@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     chat_model: str = "qwen3:8b"
     # A CPU-only host can take a while to answer; longer than this is "unavailable".
     chat_timeout_seconds: float = 120.0
+    # How Outpost reaches Discord: `http` calls Discord's API; `fake` answers as server Home,
+    # channel network and account chris with the secret `outpost-dev`, for development.
+    discord_client: Literal["http", "fake"] = "http"
     # The home's self-hosted UniFi controller, for the WiFi network each device is on. Only the
     # monitor reads it. Blank turns this off. Use a local account with the read-only role.
     unifi_url: str = ""

@@ -1,8 +1,8 @@
 import { type UndoState, parseUndo } from "./chat";
 import { request } from "./client";
-import { type Json, bool, list, num, numOrNull, rec, str, strOrNull } from "./parse";
+import { type Json, bool, list, num, numOrNull, oneOf, rec, str, strOrNull } from "./parse";
 
-export const ACTIVITY_FILTERS = ["all", "state", "new", "changes", "monitor"] as const;
+export const ACTIVITY_FILTERS = ["all", "state", "new", "changes", "monitor", "discord"] as const;
 export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number];
 
 export type AlertInfo = {
@@ -17,7 +17,38 @@ export type AlertInfo = {
   channelNote: string | null;
   combinedCount: number | null;
   falseAlarmAt: string | null;
+  /** What happened to it in Discord (PRD-0002 R53); null when nothing was queued for it. */
+  discord: DiscordOutcome | null;
 };
+
+export const DISCORD_STATUSES = ["pending", "posted", "held", "caught_up", "not_posted"] as const;
+
+export type DiscordOutcome = {
+  status: (typeof DISCORD_STATUSES)[number];
+  /** When it was posted; when caught up, when the catch-up that listed it was posted. */
+  postedAt: string | null;
+  silent: boolean;
+  mentioned: boolean;
+  /** Posted as a reply to the outage's Down message. */
+  reply: boolean;
+  /** When the Down message was edited because the device came back. */
+  editedAt: string | null;
+  note: string | null;
+};
+
+function parseDiscordOutcome(value: unknown): DiscordOutcome | null {
+  if (value === null || value === undefined) return null;
+  const o = rec(value, "discord");
+  return {
+    status: oneOf(o, "status", DISCORD_STATUSES),
+    postedAt: strOrNull(o, "posted_at"),
+    silent: bool(o, "silent"),
+    mentioned: bool(o, "mentioned"),
+    reply: bool(o, "reply"),
+    editedAt: strOrNull(o, "edited_at"),
+    note: strOrNull(o, "note"),
+  };
+}
 
 export type ActivityEntry = {
   id: string;
@@ -26,7 +57,7 @@ export type ActivityEntry = {
   deviceId: string | null;
   deviceName: string | null;
   detail: string;
-  source: "monitor" | "web" | "chat";
+  source: "monitor" | "web" | "chat" | "discord";
   /** The state a state change moved to, when there is one. */
   state: string | null;
   alert: AlertInfo | null;
@@ -34,7 +65,33 @@ export type ActivityEntry = {
   noAlert: string | null;
   /** For a change Chris made: whether Undo is offered, or why not (R65). */
   undo: UndoState | null;
+  /** For a daily summary: what became of it in Discord (PRD-0002 R54, R58). */
+  dailySummary: SummaryOutcome | null;
 };
+
+export const SUMMARY_STATUSES = ["pending", "held", "posted", "posted_late", "not_posted"] as const;
+
+export type SummaryOutcome = {
+  status: (typeof SUMMARY_STATUSES)[number];
+  dueAt: string;
+  postedAt: string | null;
+  silent: boolean;
+  mentioned: boolean;
+  note: string | null;
+};
+
+function parseSummaryOutcome(value: unknown): SummaryOutcome | null {
+  if (value === null || value === undefined) return null;
+  const o = rec(value, "daily_summary");
+  return {
+    status: oneOf(o, "status", SUMMARY_STATUSES),
+    dueAt: str(o, "due_at"),
+    postedAt: strOrNull(o, "posted_at"),
+    silent: bool(o, "silent"),
+    mentioned: bool(o, "mentioned"),
+    note: strOrNull(o, "note"),
+  };
+}
 
 export type ActivityPage = { entries: ActivityEntry[]; total: number; hasMore: boolean };
 
@@ -51,12 +108,13 @@ function parseAlert(o: Json): AlertInfo {
     channelNote: strOrNull(o, "channel_note"),
     combinedCount: numOrNull(o, "combined_count"),
     falseAlarmAt: strOrNull(o, "false_alarm_at"),
+    discord: parseDiscordOutcome(o.discord),
   };
 }
 
 function sourceOf(o: Json): ActivityEntry["source"] {
   const value = str(o, "source");
-  return value === "web" || value === "chat" ? value : "monitor";
+  return value === "web" || value === "chat" || value === "discord" ? value : "monitor";
 }
 
 function stateOf(o: Json): string | null {
@@ -80,6 +138,7 @@ function parseEntry(o: Json): ActivityEntry {
     summaryAt: strOrNull(o, "summary_at"),
     noAlert: strOrNull(o, "no_alert"),
     undo: o.undo === null || o.undo === undefined ? null : parseUndo(rec(o.undo, "undo")),
+    dailySummary: parseSummaryOutcome(o.daily_summary),
   };
 }
 
@@ -104,9 +163,29 @@ export async function listActivity(
   return parseActivityPage(await request("GET", `${BASE}/activity?${params.toString()}`));
 }
 
-/** Send test (R55): a test alert in chat and on the notification channel. */
-export async function sendTestAlert(): Promise<AlertInfo> {
-  return parseAlert(rec(await request("POST", `${BASE}/alerts/test`), "alert"));
+/** What Send test did at one destination: `text` follows the destination's name. */
+export type TestDestination = { outcome: "sent" | "off" | "failed"; text: string };
+
+export type TestAlert = AlertInfo & {
+  results: { chat: TestDestination; discord: TestDestination; ntfy: TestDestination };
+};
+
+function destination(o: Json): TestDestination {
+  return { outcome: oneOf(o, "outcome", ["sent", "off", "failed"] as const), text: str(o, "text") };
+}
+
+/** Send test (R55, R18): a test alert in chat, at ntfy and in the Discord channel. */
+export async function sendTestAlert(): Promise<TestAlert> {
+  const o = rec(await request("POST", `${BASE}/alerts/test`), "alert");
+  const results = rec(o.results, "results");
+  return {
+    ...parseAlert(o),
+    results: {
+      chat: destination(rec(results.chat, "chat")),
+      discord: destination(rec(results.discord, "discord")),
+      ntfy: destination(rec(results.ntfy, "ntfy")),
+    },
+  };
 }
 
 /** Mark a sent alert a false alarm (R59). */
