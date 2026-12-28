@@ -1,10 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { type MonitorStatus as Status, getMonitorStatus, messageOf } from "../api";
 
 const POLL_MS = 10_000;
 
-type Props = { /** Change it to fetch again at once, e.g. after the range is confirmed. */ refresh?: number };
+type Props = {
+  /** Change it to fetch again at once, e.g. after the range is confirmed. */
+  refresh?: number;
+  /** Called with each status read, so the header can show what else it reports. */
+  onStatus?: (status: Status) => void;
+};
 
 function plural(count: number, unit: string): string {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
@@ -26,9 +31,11 @@ function lastCheck(status: Status): string {
 }
 
 /** The header's statement of whether the monitor is checking (R9). */
-export function MonitorStatus({ refresh = 0 }: Props) {
+export function MonitorStatus({ refresh = 0, onStatus }: Props) {
   const [status, setStatus] = useState<Status | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const report = useRef(onStatus);
+  report.current = onStatus;
 
   useEffect(() => {
     let live = true;
@@ -38,6 +45,7 @@ export function MonitorStatus({ refresh = 0 }: Props) {
           if (!live) return;
           setStatus(next);
           setError(null);
+          report.current?.(next);
         })
         .catch((cause: unknown) => {
           if (live) setError(messageOf(cause));

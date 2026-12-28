@@ -35,6 +35,42 @@ it("shows the history with the Down alert's actions as a full page", async () =>
   expect(screen.getByRole("main", { name: "Chat" })).toBeTruthy();
 });
 
+const SUMMARY_TEXT =
+  "Yesterday, Tuesday December 22. 13 of 13 watched devices are up now. 1 outage: Office printer, " +
+  "6:49 PM to 9:26 PM, 2 hours 37 minutes. 2 devices are waiting for review; the oldest has waited 4 days.";
+
+it("shows the daily summary with its Review button while new devices wait", async () => {
+  stubFetch(
+    history([
+      message({
+        kind: "daily_summary",
+        text: SUMMARY_TEXT,
+        summary: { title: "Yesterday, Tuesday December 22", waiting: 2 },
+      }),
+    ]),
+  );
+  renderPage();
+
+  const review = await screen.findByRole("link", { name: "Review 2 devices" });
+  expect(review.getAttribute("href")).toBe("/review");
+  const title = screen.getByText("Yesterday, Tuesday December 22");
+  expect(title.tagName).toBe("B");
+  expect(title.parentElement?.textContent).toBe(`${SUMMARY_TEXT}Review 2 devices`);
+});
+
+it("shows a summary with no Review button when no new device waits", async () => {
+  const text = "Yesterday, Thursday December 17: all quiet. 12 of 12 watched devices are up now.";
+  stubFetch(
+    history([
+      message({ kind: "daily_summary", text, summary: { title: "Yesterday, Thursday December 17: all quiet.", waiting: 0 } }),
+    ]),
+  );
+  renderPage();
+
+  expect(await screen.findByText("Yesterday, Thursday December 17: all quiet.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /^Review/ })).toBeNull();
+});
+
 it("sends a question and shows the answer with the records it came from", async () => {
   let messages: unknown[] = [DOWN];
   const fetchMock = stubFetch((url, init) => {
@@ -73,6 +109,23 @@ it("says so when the model cannot be reached, and keeps the question", async () 
 
   expect((await screen.findByRole("alert")).textContent).toMatch(/could not be reached/);
   expect((screen.getByLabelText(PROMPT) as HTMLInputElement).value).toBe("what is down?");
+});
+
+it("shows questions and answers from Discord in the one history, marked From Discord", async () => {
+  const fromDiscord = message({
+    author: "chris",
+    kind: "question",
+    text: "has the printer done this before?",
+    origin: "discord",
+  });
+  const answered = message({ text: "Office printer has been down once.", origin: "discord" });
+  stubFetch(history([DOWN, fromDiscord, answered, QUESTION]));
+  renderPage();
+
+  expect(await screen.findByText("has the printer done this before?")).toBeTruthy();
+  expect(screen.getAllByText("From Discord")).toHaveLength(2);
+  const typedHere = screen.getByText("what is down?").closest("li");
+  expect(typedHere?.textContent).not.toMatch(/From Discord/);
 });
 
 it("says chat is off and offers no composer when it is", async () => {

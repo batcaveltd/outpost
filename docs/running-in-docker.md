@@ -46,8 +46,10 @@ Edit `infra/.env`:
 docker compose -f infra/compose.prod.yaml up -d --build --wait
 ```
 
-This builds the `prod` images, starts `db`, `api`, `monitor`, `ollama` and `web`, and
-returns once all of them are healthy. The `api` applies database migrations as it starts.
+This builds the `prod` images, starts `db`, `api`, `monitor`, `discord`, `ollama` and `web`,
+and returns once all of them are healthy. The `api` applies database migrations as it starts.
+`discord` posts alerts to the Discord channel once Discord is connected in Settings; until
+then it does nothing.
 
 Pull the chat model once into the `ollama` volume (use the value of `CHAT_MODEL`):
 
@@ -72,6 +74,7 @@ Everything except chat works before the model is pulled.
 docker compose -f infra/compose.prod.yaml ps
 docker compose -f infra/compose.prod.yaml logs -f monitor
 docker compose -f infra/compose.prod.yaml logs --since 1h api
+docker compose -f infra/compose.prod.yaml logs --since 1h discord
 ```
 
 The monitor logs `waiting for the network range to be confirmed` until step 3 above, then
@@ -105,12 +108,17 @@ Back up to a file on the host:
 docker compose -f infra/compose.prod.yaml exec -T db pg_dump -U outpost -Fc outpost > outpost-$(date +%F).dump
 ```
 
+The dump contains the Discord bot token as plain text, because Outpost stores the connection
+secret in the database. Keep backup files where only you can read them. If a backup may have
+been seen by someone else, reset the token in Discord's Developer Portal and save the new one
+with Replace on the Discord card in Settings. The old token then stops working.
+
 Restore into a running stack (replaces what is there):
 
 ```sh
-docker compose -f infra/compose.prod.yaml stop api monitor
+docker compose -f infra/compose.prod.yaml stop api monitor discord
 docker compose -f infra/compose.prod.yaml exec -T db pg_restore -U outpost -d outpost --clean --if-exists < outpost-2026-12-23.dump
-docker compose -f infra/compose.prod.yaml start api monitor
+docker compose -f infra/compose.prod.yaml start api monitor discord
 ```
 
 History older than "Keep history for" in Settings (12 months by default) is deleted by the

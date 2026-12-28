@@ -8,6 +8,7 @@ from app.chat.routes import router as chat_router
 from app.config import get_settings, parse_networks
 from app.core.home_network import HomeNetworkOnly
 from app.db import get_session
+from app.discord.routes import router as discord_router
 from app.network.routes import router as network_router
 from app.network.settings import router as network_settings_router
 
@@ -22,6 +23,7 @@ app.include_router(auth_router)
 app.include_router(chat_router)
 app.include_router(network_settings_router)
 app.include_router(network_router)
+app.include_router(discord_router)
 
 
 @app.get("/healthz")

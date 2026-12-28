@@ -9,6 +9,8 @@ export type MonitorStatus = {
   checkIntervalSeconds: number;
   lastCheckFinishedAt: string | null;
   secondsSinceLastCheck: number | null;
+  /** Since when Discord has not been reachable (PRD-0002 R50); null while it is. */
+  discordUnreachableSince: string | null;
 };
 
 const BAD = "Unexpected reply from /api/v1/network/monitor";
@@ -39,6 +41,8 @@ export function parseMonitorStatus(body: unknown): MonitorStatus {
     checkIntervalSeconds: body.check_interval_seconds,
     lastCheckFinishedAt: strOrNull(body.last_check_finished_at),
     secondsSinceLastCheck: numOrNull(body.seconds_since_last_check),
+    discordUnreachableSince:
+      body.discord_unreachable_since === undefined ? null : strOrNull(body.discord_unreachable_since),
   };
 }
 

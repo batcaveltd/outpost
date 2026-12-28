@@ -6,15 +6,23 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.chat.models import ChatMessage
-from app.network.devices import get_device
+from app.discord.outcomes import (
+    DiscordOutcome,
+    SummaryOutcome,
+    discord_outcomes,
+    summary_outcomes,
+)
+from app.network.checks import display_name
+from app.network.devices import Source, get_device, record_change
 from app.network.models import Activity, Alert, Device
 from app.network.undo import UndoState, undo_states
+from app.network.words import clock_on
 
-type ActivityFilter = Literal["all", "state", "new", "changes", "monitor"]
+type ActivityFilter = Literal["all", "state", "new", "changes", "monitor", "discord"]
 
 PAGE_MAX = 200
 
@@ -22,9 +30,15 @@ _FILTERS: dict[str, ColumnElement[bool]] = {
     # Down and up: every state change.
     "state": Activity.kind == "state_changed",
     "new": Activity.kind.in_(("device_new", "device_rejoined")),
-    # Changes Chris made, from the web or from chat (R57).
-    "changes": Activity.source.in_(("web", "chat")),
+    # Changes Chris made, from the web, chat or Discord (R57, PRD-0002 R52).
+    "changes": Activity.source.in_(("web", "chat", "discord")),
     "monitor": Activity.kind.in_(("no_data", "ip_changed")),
+    # Daily summaries, times Discord could not be reached, and changes made from Discord
+    # (PRD-0002 R54).
+    "discord": or_(
+        Activity.kind.in_(("daily_summary", "discord_unreachable")),
+        Activity.source == "discord",
+    ),
 }
 
 
@@ -50,6 +64,8 @@ class AlertRead(BaseModel):
     channel_note: str | None
     combined_count: int | None
     false_alarm_at: datetime | None
+    # What happened to it in Discord (PRD-0002 R53); null when nothing was queued for it.
+    discord: DiscordOutcome | None = None
 
 
 class ActivityEntry(BaseModel):
@@ -69,6 +85,8 @@ class ActivityEntry(BaseModel):
     no_alert: str | None
     # For a change Chris made: whether Undo is offered, or why not (R65). Null otherwise.
     undo: UndoState | None
+    # For a daily summary: what became of it in Discord (PRD-0002 R54, R58). Null otherwise.
+    daily_summary: SummaryOutcome | None = None
 
 
 class ActivityPage(BaseModel):
@@ -78,7 +96,7 @@ class ActivityPage(BaseModel):
     has_more: bool
 
 
-def alert_read(alert: Alert) -> AlertRead:
+def alert_read(alert: Alert, discord: DiscordOutcome | None = None) -> AlertRead:
     delay = (
         max(0, round((alert.sent_at - alert.changed_at).total_seconds()))
         if alert.sent_at is not None
@@ -96,6 +114,7 @@ def alert_read(alert: Alert) -> AlertRead:
         channel_note=alert.channel_note,
         combined_count=alert.combined_count,
         false_alarm_at=alert.false_alarm_at,
+        discord=discord,
     )
 
 
@@ -131,6 +150,7 @@ def list_activity(
     alerts = {
         a.activity_id: a for a in session.scalars(select(Alert).where(Alert.activity_id.in_(ids)))
     }
+    discord = discord_outcomes(session, (a.id for a in alerts.values()))
     summaries: dict[UUID | None, datetime] = {
         activity_id: at
         for activity_id, at in session.execute(
@@ -140,6 +160,7 @@ def list_activity(
         )
     }
     undo = undo_states(session, [entry for entry, _ in rows])
+    daily = summary_outcomes(session, (e.id for e, _ in rows if e.kind == "daily_summary"))
     entries = []
     for entry, name in rows:
         alert = alerts.get(entry.id)
@@ -155,17 +176,22 @@ def list_activity(
                 source=entry.source,
                 before=entry.before,
                 after=entry.after,
-                alert=alert_read(alert) if alert is not None else None,
+                alert=alert_read(alert, discord.get(alert.id)) if alert is not None else None,
                 summary_at=summary_at,
                 no_alert=None if alert is not None or summary_at is not None else _no_alert(entry),
                 undo=undo.get(entry.id),
+                daily_summary=daily.get(entry.id),
             )
         )
     return ActivityPage(entries=entries, total=total, has_more=offset + len(entries) < total)
 
 
-def mark_false_alarm(session: Session, alert_id: UUID, now: datetime) -> AlertRead:
-    """Mark a sent alert a false alarm (R59). Marking it again keeps the first time."""
+def mark_false_alarm(session: Session, alert_id: UUID, now: datetime, source: Source) -> AlertRead:
+    """Mark a sent alert a false alarm (R59, PRD-0002 R55). Marking it again keeps the first
+    time.
+
+    Whatever the source, marking writes an `alert_false_alarm` entry that Undo can take back
+    (PLAN-0002 Q5): it lists `false_alarm_at` before and after, and names the alert."""
     alert = session.get(Alert, alert_id)
     if alert is None:
         raise AlertNotFound
@@ -173,5 +199,22 @@ def mark_false_alarm(session: Session, alert_id: UUID, now: datetime) -> AlertRe
         raise AlertNotSent
     if alert.false_alarm_at is None:
         alert.false_alarm_at = now
-        session.flush()
-    return alert_read(alert)
+        entry = session.get(Activity, alert.activity_id) if alert.activity_id else None
+        device = session.get(Device, entry.device_id) if entry and entry.device_id else None
+        what = f"the {clock_on(alert.sent_at, now)} alert"
+        record_change(
+            session,
+            device,
+            "alert_false_alarm",
+            (
+                f"{display_name(device)}: marked {what} a false alarm."
+                if device is not None
+                else f"Marked {what} a false alarm."
+            ),
+            {"false_alarm_at": None},
+            {"false_alarm_at": now.isoformat()},
+            now,
+            source,
+            alert.id,
+        )
+    return alert_read(alert, discord_outcomes(session, [alert.id]).get(alert.id))

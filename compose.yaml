@@ -20,6 +20,9 @@ x-backend-env: &backend-env
   # faster size where there is no GPU, such as Docker on macOS.
   CHAT_MODEL_URL: http://ollama:11434
   CHAT_MODEL: ${CHAT_MODEL:-qwen3:8b}
+  # Development's Discord: server Home, channel network, account chris, secret `outpost-dev`.
+  # The dev seed connects it. DISCORD_CLIENT=http make up talks to a real bot instead.
+  DISCORD_CLIENT: ${DISCORD_CLIENT:-fake}
 
 services:
   db:
@@ -66,6 +69,23 @@ services:
       api: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "-m", "app.network.monitor", "--healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # Posts the Discord outbox (PLAN-0002 work order B). With DISCORD_CLIENT=fake it logs each
+  # message instead of posting it: `docker compose logs discord`.
+  discord:
+    build: { context: backend, target: dev }
+    command: ["python", "-m", "app.discord.bot"]
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./backend:/srv/backend
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.discord.bot", "--healthcheck"]
       interval: 5s
       timeout: 3s
       retries: 12

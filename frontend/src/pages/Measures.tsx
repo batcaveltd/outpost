@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { type AlertTiming, getMeasures, type Measures as Figures, messageOf } from "../api";
+import { type AlertTiming, type DiscordFigures, getMeasures, type Measures as Figures, messageOf } from "../api";
 import { MeasureTile } from "../components/MeasureTile";
-import { duration, minutesSince, plural, seconds } from "../format";
+import { clock, duration, minutesSince, plural, seconds, shortDate, when } from "../format";
 
 function timingValue(timing: AlertTiming): string {
   return timing.medianSeconds === null ? "None" : seconds(timing.medianSeconds);
@@ -22,7 +22,52 @@ function waitingReason(oldest: string | null): string {
   return `Oldest has waited ${duration(minutesSince(oldest))}. Not recognized devices are not counted.`;
 }
 
-type View = { kind: "loading" } | { kind: "failed"; message: string } | { kind: "ready"; figures: Figures };
+function postedReason(posted: AlertTiming): string {
+  if (posted.medianSeconds === null) return "No alert was posted to Discord yet.";
+  return `Middle time from the alert being sent to the post: ${seconds(posted.medianSeconds)}.`;
+}
+
+function heldReason(catchUps: number): string {
+  if (catchUps === 0) return "Discord could be reached whenever an alert was sent.";
+  return `Posted late in ${plural(catchUps, "catch-up message")}.`;
+}
+
+function longestValue(figures: DiscordFigures): string {
+  const longest = figures.longestUnreachable;
+  return longest === null ? "None" : seconds(longest.seconds);
+}
+
+function longestReason(figures: DiscordFigures): string {
+  const longest = figures.longestUnreachable;
+  if (longest === null) return "Discord could always be reached.";
+  if (longest.endedAt === null) return `Since ${when(longest.startedAt)}, and still going.`;
+  return `${when(longest.startedAt)} to ${clock(longest.endedAt)}.`;
+}
+
+/** The four Discord figures (PRD-0002 R56), from the window's start. */
+function DiscordTiles({ figures }: { figures: DiscordFigures }) {
+  return (
+    <>
+      <h3 style={{ marginTop: 16 }}>Discord, since {shortDate(figures.since)}</h3>
+      <div className="tiles">
+        <MeasureTile
+          title="Alerts posted"
+          value={String(figures.alertsPosted.alerts)}
+          reason={postedReason(figures.alertsPosted)}
+        />
+        <MeasureTile title="Held" value={String(figures.alertsHeld)} reason={heldReason(figures.catchUps)} />
+        <MeasureTile title="Longest time unreachable" value={longestValue(figures)} reason={longestReason(figures)} />
+        <MeasureTile
+          title="Handled in Discord"
+          value={`${figures.alertsHandled} of ${figures.alertsPosted.alerts}`}
+          reason="Alerts followed by a button or a chat change in Discord."
+        />
+      </div>
+    </>
+  );
+}
+
+type View ={ kind: "loading" } | { kind: "failed"; message: string } | { kind: "ready"; figures: Figures };
 
 /** "How it is doing, last 30 days": the five figures on Settings (R60). */
 export function Measures() {
@@ -72,6 +117,7 @@ export function Measures() {
               reason={waitingReason(view.figures.oldestWaitingSince)}
             />
           </div>
+          {view.figures.discord !== null && <DiscordTiles figures={view.figures.discord} />}
           <p className="small muted" style={{ marginTop: 10 }}>
             No targets are set yet. They are set after 30 days of real use.
           </p>

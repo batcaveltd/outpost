@@ -1,9 +1,9 @@
 """Devices as Chris sees them: the overview counts, the device list, a device page, and the
 changes he makes from the web (R14–R18, R34–R37, R40).
 
-Every change writes one `network_activity` entry with the source (`web` or `chat`) and the
-values before and after. Functions take the session, typed arguments and `now`, so the
-routes stay thin and chat (work order E) can call the same functions.
+Every change writes one `network_activity` entry with the source (`web`, `chat` or
+`discord`) and the values before and after. Functions take the session, typed arguments and
+`now`, so the routes stay thin and chat and Discord can call the same functions.
 """
 
 from collections.abc import Sequence
@@ -29,7 +29,9 @@ from app.network.uptime import (
     uptime,
 )
 
-type Source = Literal["web", "chat"]
+# Where a change was made: the web interface, chat in Outpost, or a button in the Discord
+# channel (PRD-0002 R52).
+type Source = Literal["web", "chat", "discord"]
 type DeviceFilter = Literal["all", "watched", "down", "away", "new", "not_recognized"]
 
 NAME_MAX = 120
@@ -255,7 +257,9 @@ def record_change(
     after: dict[str, Any] | None,
     now: datetime,
     source: Source,
+    alert_id: UUID | None = None,
 ) -> Activity:
+    """One Activity entry for a change. `alert_id` is the alert it was made from."""
     entry = Activity(
         at=now,
         kind=kind,
@@ -264,6 +268,7 @@ def record_change(
         source=source,
         before=before,
         after=after,
+        alert_id=alert_id,
     )
     session.add(entry)
     session.flush()
@@ -568,9 +573,15 @@ def update_device(
 
 
 def mute_device(
-    session: Session, device_id: UUID, minutes: int, now: datetime, source: Source
+    session: Session,
+    device_id: UUID,
+    minutes: int,
+    now: datetime,
+    source: Source,
+    alert_id: UUID | None = None,
 ) -> DeviceDetail:
-    """Mute alerts for `minutes` from now, or end the mute with 0 (R39)."""
+    """Mute alerts for `minutes` from now, or end the mute with 0 (R39). `alert_id` is the
+    alert whose button asked for it."""
     device = get_device(session, device_id)
     until = now + timedelta(minutes=minutes) if minutes else None
     before = device.muted_until if device.muted_until and device.muted_until > now else None
@@ -590,6 +601,7 @@ def mute_device(
         {"muted_until": _iso(until)},
         now,
         source,
+        alert_id,
     )
     return read_device(session, device.id, now)
 

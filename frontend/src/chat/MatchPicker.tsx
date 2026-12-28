@@ -25,7 +25,7 @@ export function MatchPicker({ matches, onPick }: Props) {
           <button
             key={device.id}
             type="button"
-            disabled={busy || matches.picked !== null}
+            disabled={busy || matches.picked !== null || matches.declined}
             aria-pressed={matches.picked === device.id}
             onClick={() => pick(device.id)}
           >

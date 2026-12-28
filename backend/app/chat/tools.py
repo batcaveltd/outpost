@@ -3,7 +3,8 @@ changes, and one tool that points to the web interface for what chat may not do 
 
 Read tools return the records they read with their ids. The service builds an answer's
 "From:" line from those records only (R44), never from the model's text. Write tools call
-the same service functions as the web routes, with source `chat`, so every change is an
+the same service functions as the web routes, with source `chat` (`discord` for a question
+asked in the Discord channel, through `Context.source`), so every change is an
 Activity entry with its values before and after (R47, R57). A write that names a device
 matching several devices changes nothing and returns the matches (R48).
 
@@ -31,6 +32,9 @@ from app.network.devices import (
     addresses_of,
     mute_device,
     update_device,
+)
+from app.network.devices import (
+    Source as ChangeSource,
 )
 from app.network.models import Activity, Address, Check, Device, IpHistory, StatePeriod
 from app.network.review import KeepItem, KeepRequest, keep_devices, mark_not_recognized
@@ -80,6 +84,9 @@ class Context:
     question: str = ""
     # What a read this turn found several devices for, and those devices.
     ambiguous: list[tuple[str, list[Device]]] = field(default_factory=list)
+    # The Activity source of the changes this turn makes: `discord` when asked in the
+    # channel (PRD-0002 R52).
+    source: ChangeSource = "chat"
 
 
 # --- Words -----------------------------------------------------------------------------------
@@ -571,11 +578,11 @@ def _write(
 
 
 def run_write(ctx: Context, tool: str, args: dict[str, Any]) -> Outcome:
-    session, now = ctx.session, ctx.now
+    session, now, source = ctx.session, ctx.now, ctx.source
 
     def update(values: dict[str, Any]) -> Callable[[Device], None]:
         def apply(device: Device) -> None:
-            update_device(session, device.id, DeviceUpdate.model_validate(values), now, "chat")
+            update_device(session, device.id, DeviceUpdate.model_validate(values), now, source)
 
         return apply
 
@@ -596,7 +603,7 @@ def run_write(ctx: Context, tool: str, args: dict[str, Any]) -> Outcome:
                 or not 0 <= minutes <= 10080
             ):
                 raise DeviceInvalid("minutes must be a whole number from 0 to 10080")
-            mute_device(session, device.id, minutes, now, "chat")
+            mute_device(session, device.id, minutes, now, source)
 
     elif tool == "keep_device":
 
@@ -608,12 +615,12 @@ def run_write(ctx: Context, tool: str, args: dict[str, Any]) -> Outcome:
                     "watched": args.get("watch", False),
                 }
             )
-            keep_devices(session, KeepRequest(devices=[item]), now, "chat")
+            keep_devices(session, KeepRequest(devices=[item]), now, source)
 
     elif tool == "mark_not_recognized":
 
         def apply(device: Device) -> None:
-            mark_not_recognized(session, device.id, now, "chat")
+            mark_not_recognized(session, device.id, now, source)
 
     else:
         return _error(f"Unknown tool {tool}")

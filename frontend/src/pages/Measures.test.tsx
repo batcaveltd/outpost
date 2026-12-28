@@ -90,6 +90,57 @@ it("says when nothing has happened yet", async () => {
   expect(within(tile("Waiting for review")).getByText("No new devices are waiting.")).toBeTruthy();
 });
 
+const DISCORD = {
+  since: "2026-12-14T12:00:00Z",
+  alerts_posted: { median_seconds: 2, alerts: 17 },
+  alerts_held: 2,
+  catch_ups: 1,
+  longest_unreachable: { seconds: 9300, started_at: "2026-12-18T13:05:00Z", ended_at: "2026-12-18T15:40:00Z" },
+  alerts_handled: 9,
+};
+
+it("shows the four Discord figures once Discord is connected", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => reply(200, { ...FIGURES, discord: DISCORD })));
+  render(<Measures />);
+
+  expect(await screen.findByRole("heading", { name: /^Discord, since / })).toBeTruthy();
+  expect(within(tile("Alerts posted")).getByText("17")).toBeTruthy();
+  expect(
+    within(tile("Alerts posted")).getByText("Middle time from the alert being sent to the post: 2 s."),
+  ).toBeTruthy();
+  expect(within(tile("Held")).getByText("2")).toBeTruthy();
+  expect(within(tile("Held")).getByText("Posted late in 1 catch-up message.")).toBeTruthy();
+  expect(within(tile("Longest time unreachable")).getByText("2 h 35 min")).toBeTruthy();
+  expect(within(tile("Handled in Discord")).getByText("9 of 17")).toBeTruthy();
+});
+
+it("says when Discord has had nothing to post yet", async () => {
+  const quiet = {
+    ...DISCORD,
+    alerts_posted: { median_seconds: null, alerts: 0 },
+    alerts_held: 0,
+    catch_ups: 0,
+    longest_unreachable: null,
+    alerts_handled: 0,
+  };
+  vi.stubGlobal("fetch", vi.fn(async () => reply(200, { ...FIGURES, discord: quiet })));
+  render(<Measures />);
+
+  await screen.findByRole("heading", { name: "Handled in Discord" });
+  expect(within(tile("Alerts posted")).getByText("No alert was posted to Discord yet.")).toBeTruthy();
+  expect(within(tile("Longest time unreachable")).getByText("None")).toBeTruthy();
+  expect(within(tile("Longest time unreachable")).getByText("Discord could always be reached.")).toBeTruthy();
+  expect(within(tile("Handled in Discord")).getByText("0 of 0")).toBeTruthy();
+});
+
+it("shows no Discord figures while Discord is not connected", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => reply(200, { ...FIGURES, discord: null })));
+  render(<Measures />);
+
+  await screen.findByRole("heading", { name: "Time to a Down alert" });
+  expect(screen.queryByRole("heading", { name: "Handled in Discord" })).toBeNull();
+});
+
 it("shows an error when the figures cannot be loaded", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => reply(500, { detail: "Internal Server Error" })));
   render(<Measures />);

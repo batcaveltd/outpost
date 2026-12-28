@@ -3,6 +3,8 @@ of the waiting count."""
 
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import select
+
 from app.network.measures import read_measures
 from app.network.models import Activity, Alert, Device, NoDataPeriod
 
@@ -124,6 +126,24 @@ def test_false_alarms_are_counted_out_of_alerts_sent_leaving_out_test_alerts(db)
     measures = read_measures(db, NOW)
 
     assert (measures.false_alarms, measures.alerts_sent) == (1, 3)
+
+
+def test_a_false_alarm_marked_in_discord_counts_and_its_undo_takes_it_back(db):
+    """PRD-0002 R55: Discord's False alarm button calls the same function, with its source."""
+    from app.network.activity import mark_false_alarm
+    from app.network.undo import undo_change
+
+    day = NOW - timedelta(days=1)
+    alert = down_alert(db, day, timedelta(seconds=240))
+    down_alert(db, day, timedelta(seconds=240))
+
+    mark_false_alarm(db, alert.id, day + timedelta(minutes=10), "discord")
+    assert (read_measures(db, NOW).false_alarms, read_measures(db, NOW).alerts_sent) == (1, 2)
+
+    entry = db.scalars(select(Activity).where(Activity.kind == "alert_false_alarm")).one()
+    assert entry.source == "discord"
+    undo_change(db, entry.id, day + timedelta(minutes=20), "discord")
+    assert read_measures(db, NOW).false_alarms == 0
 
 
 def test_no_data_minutes_count_only_the_part_inside_the_window(db):

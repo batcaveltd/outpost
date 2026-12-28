@@ -171,6 +171,24 @@ it("shows whether a change came from the web or from chat", async () => {
   expect(within(row).getByRole("link", { name: "Thermostat" }).getAttribute("href")).toBe(`/devices/${THERMOSTAT}`);
 });
 
+it("tags a change made in Discord Changed from Discord and offers its Undo", async () => {
+  const change = entry({
+    at: "2026-12-23T19:05:00Z",
+    kind: "alert_false_alarm",
+    detail: "Office printer: marked the 6:52 PM alert a false alarm.",
+    source: "discord",
+    no_alert: "No alert",
+    undo: { available: true, reason: null },
+  });
+  stub({ entries: [change], total: 1, has_more: false });
+  renderPage();
+
+  await screen.findByRole("table");
+  const row = rowWith("Office printer: marked the 6:52 PM alert a false alarm.");
+  expect(within(row).getByText("Changed from Discord")).toBeTruthy();
+  expect(within(row).getByRole("button", { name: "Undo" })).toBeTruthy();
+});
+
 it("offers Undo on a change and sends it from the web", async () => {
   const change = entry({
     kind: "device_changed",
@@ -247,12 +265,84 @@ it("filters by kind", async () => {
     "New devices",
     "Your changes",
     "Monitor",
+    "Discord",
   ]);
   const changes = within(group).getByRole("button", { name: "Your changes" });
   fireEvent.click(changes);
 
   await waitFor(() => expect(activityCalls(fetchMock).at(-1)).toBe("/api/v1/network/activity?kind=changes&limit=50"));
   expect(changes.getAttribute("aria-pressed")).toBe("true");
+});
+
+const POSTED = {
+  status: "posted",
+  due_at: "2026-12-23T08:00:00Z",
+  posted_at: "2026-12-23T08:00:02Z",
+  silent: false,
+  mentioned: false,
+  note: null,
+};
+
+function summaryEntry(detail: string, outcome: Record<string, unknown>) {
+  return entry({
+    at: "2026-12-23T08:00:00Z",
+    kind: "daily_summary",
+    device_id: null,
+    device_name: null,
+    detail,
+    no_alert: "No alert",
+    daily_summary: { ...POSTED, ...outcome },
+  });
+}
+
+const SUMMARY = summaryEntry("Summary for Tuesday December 22.", {});
+
+const UNREACHABLE_DETAIL = "Discord could not be reached for 2 hours 35 minutes, until 3:40 PM. 2 alerts were held.";
+const UNREACHABLE = entry({
+  at: "2026-12-18T13:05:00Z",
+  kind: "discord_unreachable",
+  device_id: null,
+  device_name: null,
+  detail: UNREACHABLE_DETAIL,
+  no_alert: "No alert",
+});
+
+it("filters to Discord: daily summaries and the times Discord could not be reached", async () => {
+  const fetchMock = stub({ entries: [SUMMARY, UNREACHABLE], total: 2, has_more: false });
+  renderPage();
+
+  const group = await screen.findByRole("group", { name: "Filter activity" });
+  fireEvent.click(within(group).getByRole("button", { name: "Discord" }));
+
+  await waitFor(() => expect(activityCalls(fetchMock).at(-1)).toBe("/api/v1/network/activity?kind=discord&limit=50"));
+  await screen.findByRole("table");
+  const summary = rowWith("Summary for Tuesday December 22.");
+  expect(within(summary).getByText("Daily summary")).toBeTruthy();
+  expect(summary.textContent).toMatch(/Posted to Discord \d{1,2}:00 [AP]M\. No mention\./);
+  const unreachable = rowWith(UNREACHABLE_DETAIL);
+  expect(within(unreachable).getAllByRole("cell")[1].textContent).toBe("Discord");
+});
+
+it("says when a daily summary was posted late, or not posted", async () => {
+  const late = summaryEntry("Summary for Monday December 21.", {
+    status: "posted_late",
+    posted_at: "2026-12-22T10:00:00Z",
+  });
+  const skipped = summaryEntry("Summary for Sunday December 20.", {
+    status: "not_posted",
+    posted_at: null,
+    note: "Not posted: Discord could still not be reached when the next summary was due.",
+  });
+  stub({ entries: [late, skipped], total: 2, has_more: false });
+  renderPage();
+
+  await screen.findByRole("table");
+  expect(rowWith("Summary for Monday December 21.").textContent).toMatch(
+    /Posted late to Discord, at \d{1,2}:00 [AP]M, after Discord could not be reached at \d{1,2}:00 [AP]M\./,
+  );
+  expect(rowWith("Summary for Sunday December 20.").textContent).toContain(
+    "Not posted to Discord: Discord could still not be reached when the next summary was due.",
+  );
 });
 
 it("filters by device", async () => {

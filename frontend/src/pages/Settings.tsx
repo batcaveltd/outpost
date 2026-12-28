@@ -1,7 +1,16 @@
 import { type FormEvent, useEffect, useState } from "react";
-import { ApiError, getSettings, messageOf, type NetworkSettings, saveSettings, type SettingsUpdate } from "../api";
+import {
+  ApiError,
+  getDiscord,
+  getSettings,
+  messageOf,
+  type NetworkSettings,
+  saveSettings,
+  type SettingsUpdate,
+} from "../api";
 import { Appearance } from "../components/Appearance";
 import { ChangePassword } from "../components/ChangePassword";
+import { DiscordCard } from "../components/DiscordCard";
 import { SendTest } from "../components/SendTest";
 import { Measures } from "./Measures";
 
@@ -20,7 +29,18 @@ type Form = {
   quietEnd: string;
   chatEnabled: boolean;
   retentionMonths: string;
+  discordAlerts: boolean;
+  mentionDown: boolean;
+  mentionNewDevices: boolean;
+  mentionUp: boolean;
+  mentionDailySummary: boolean;
+  discordShowAddresses: boolean;
+  dailySummaryEnabled: boolean;
+  dailySummaryTime: string;
 };
+
+/** The Discord channel's name once Discord is connected; null while it is not. */
+type DiscordChannel = { kind: "loading" } | { kind: "known"; channel: string | null };
 
 function toForm(values: NetworkSettings): Form {
   return {
@@ -37,6 +57,14 @@ function toForm(values: NetworkSettings): Form {
     quietEnd: values.quiet_hours?.end.slice(0, 5) ?? "07:00",
     chatEnabled: values.chat_enabled,
     retentionMonths: String(values.retention_months),
+    discordAlerts: values.discord_alerts,
+    mentionDown: values.discord_mentions.down,
+    mentionNewDevices: values.discord_mentions.new_devices,
+    mentionUp: values.discord_mentions.up,
+    mentionDailySummary: values.discord_mentions.daily_summary,
+    discordShowAddresses: values.discord_show_addresses,
+    dailySummaryEnabled: values.daily_summary_enabled,
+    dailySummaryTime: values.daily_summary_time.slice(0, 5),
   };
 }
 
@@ -59,6 +87,17 @@ function toUpdate(form: Form): SettingsUpdate {
     quiet_hours: form.quietHoursOn ? { start: form.quietStart, end: form.quietEnd } : null,
     chat_enabled: form.chatEnabled,
     retention_months: number(form.retentionMonths),
+    discord_alerts: form.discordAlerts,
+    discord_mentions: {
+      down: form.mentionDown,
+      new_devices: form.mentionNewDevices,
+      up: form.mentionUp,
+      daily_summary: form.mentionDailySummary,
+    },
+    discord_show_addresses: form.discordShowAddresses,
+    daily_summary_enabled: form.dailySummaryEnabled,
+    // The time input gives 08:00; the API reads and writes 08:00:00.
+    daily_summary_time: /^\d{2}:\d{2}$/.test(form.dailySummaryTime) ? `${form.dailySummaryTime}:00` : form.dailySummaryTime,
   };
 }
 
@@ -68,12 +107,24 @@ export function Settings() {
   const [form, setForm] = useState<Form | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [save, setSave] = useState<Save>({ kind: "idle" });
+  const [discord, setDiscord] = useState<DiscordChannel>({ kind: "loading" });
 
   useEffect(() => {
     let live = true;
     getSettings()
       .then((read) => live && setForm(toForm(read.values)))
       .catch((cause: unknown) => live && setLoadError(messageOf(cause)));
+    // Only for the Discord switch's label; the Discord card shows its own errors.
+    getDiscord()
+      .then(
+        (state) =>
+          live &&
+          setDiscord({
+            kind: "known",
+            channel: state.status === "connected" && state.channel ? state.channel.name : null,
+          }),
+      )
+      .catch(() => live && setDiscord({ kind: "known", channel: null }));
     return () => {
       live = false;
     };
@@ -97,6 +148,8 @@ export function Settings() {
       </main>
     );
   }
+
+  const discordChannel = discord.kind === "known" ? discord.channel : null;
 
   function set<K extends keyof Form>(key: K, value: Form[K]) {
     setForm((current) => (current ? { ...current, [key]: value } : current));
@@ -225,8 +278,20 @@ export function Settings() {
                   checked={form.phoneNotifications}
                   onChange={(e) => set("phoneNotifications", e.target.checked)}
                 />
-                A notification on my phone
+                A notification on my phone, through ntfy
               </label>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={discordChannel !== null && form.discordAlerts}
+                  disabled={discordChannel === null}
+                  onChange={(e) => set("discordAlerts", e.target.checked)}
+                />
+                {discordChannel !== null ? `Discord, # ${discordChannel}` : "Discord, once it is connected below"}
+              </label>
+              {discordChannel !== null && form.discordAlerts && form.phoneNotifications && (
+                <span className="small muted">With ntfy and Discord both on, your phone gets each alert twice.</span>
+              )}
             </div>
             <div className="field">
               <label htmlFor="ntfy-url">ntfy topic URL</label>
@@ -271,12 +336,81 @@ export function Settings() {
                   />
                 </span>
               )}
-              <span className="small muted">Alerts still land in chat. Your phone gets one summary when they end.</span>
+              <span className="small muted">
+                Alerts still land in chat. In Discord they are posted without a notification, and one summary that
+                mentions you is posted when quiet hours end. ntfy gets one summary.
+              </span>
             </div>
             <SendTest />
           </section>
         </div>
         <div className="row">
+          <section className="card" aria-labelledby="s-in-discord">
+            <h2 id="s-in-discord">In Discord</h2>
+            <div className="field">
+              <span className="label">Mention me for</span>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={form.mentionDown}
+                  onChange={(e) => set("mentionDown", e.target.checked)}
+                />
+                Down alerts
+              </label>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={form.mentionNewDevices}
+                  onChange={(e) => set("mentionNewDevices", e.target.checked)}
+                />
+                New and Not recognized devices
+              </label>
+              <label className="toggle">
+                <input type="checkbox" checked={form.mentionUp} onChange={(e) => set("mentionUp", e.target.checked)} />
+                Up alerts
+              </label>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={form.mentionDailySummary}
+                  onChange={(e) => set("mentionDailySummary", e.target.checked)}
+                />
+                The daily summary
+              </label>
+              <span className="small muted">A mention notifies your phone even if you set the channel to mentions only.</span>
+            </div>
+            <div className="field">
+              <span className="label">Daily summary</span>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={form.dailySummaryEnabled}
+                  onChange={(e) => set("dailySummaryEnabled", e.target.checked)}
+                />
+                Post a summary of the day before
+              </label>
+              <input
+                type="time"
+                aria-label="Summary time"
+                value={form.dailySummaryTime}
+                disabled={!form.dailySummaryEnabled}
+                onChange={(e) => set("dailySummaryTime", e.target.value)}
+              />
+              <span className="small muted">Posted on quiet days too. It also appears in chat here.</span>
+            </div>
+            <div className="field">
+              <span className="label">Addresses</span>
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={form.discordShowAddresses}
+                  onChange={(e) => set("discordShowAddresses", e.target.checked)}
+                />
+                Show IP and hardware addresses in Discord messages
+              </label>
+              <span className="small muted">Off: Discord messages name the device and maker only.</span>
+            </div>
+          </section>
           <section className="card" aria-labelledby="s-chat">
             <h2 id="s-chat">Chat</h2>
             <div className="field">
@@ -290,10 +424,13 @@ export function Settings() {
               </label>
             </div>
             <p className="small muted">
-              To answer you, chat sends your question and the device and activity records it needs to a language
-              model that runs on this machine. With chat off, every screen and action here still works.
+              Chat answers here and in the Discord channel, with the language model that runs on this machine.
+              Questions and answers in Discord pass through Discord. With chat off, alerts, buttons and the daily
+              summary still work.
             </p>
           </section>
+        </div>
+        <div className="row">
           <section className="card" aria-labelledby="s-records">
             <h2 id="s-records">Records</h2>
             <div className="field">
@@ -326,6 +463,7 @@ export function Settings() {
           {save.kind === "saving" ? "Saving…" : "Save settings"}
         </button>
       </form>
+      <DiscordCard />
       <Appearance />
       <Measures />
       <section className="card" aria-labelledby="s-sign-in">
