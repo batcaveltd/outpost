@@ -22,6 +22,7 @@ function device(overrides: Record<string, unknown>, address: Record<string, unkn
         is_private: false,
         maker: "Espressif",
         reported_name: "esp-4f2a",
+        ssid: null,
         ip_address: "192.168.1.83",
         ...address,
       },
@@ -33,7 +34,7 @@ function device(overrides: Record<string, unknown>, address: Record<string, unkn
 const SENSOR = device({ id: "sensor" }, {});
 const PHONE = device(
   { id: "phone" },
-  { hardware_address: "da:31:7b:02:c4:6e", is_private: true, maker: null, reported_name: null, ip_address: "192.168.1.97" },
+  { hardware_address: "da:31:7b:02:c4:6e", is_private: true, maker: null, reported_name: null, ssid: null, ip_address: "192.168.1.97" },
 );
 const STRANGER = device(
   {
@@ -48,7 +49,7 @@ const STRANGER = device(
       { started_at: minutesAgo(120), ended_at: minutesAgo(90) },
     ],
   },
-  { hardware_address: "7c:9e:bd:55:01:3a", maker: null, reported_name: null, ip_address: "192.168.1.112" },
+  { hardware_address: "7c:9e:bd:55:01:3a", maker: null, reported_name: null, ssid: null, ip_address: "192.168.1.112" },
 );
 const KEPT = [{ id: "printer", name: "Office printer" }];
 const REVIEW = { devices: [STRANGER, SENSOR, PHONE], new: 2, not_recognized: 1, first_scan: false, kept_devices: KEPT };

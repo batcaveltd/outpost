@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { ApiError, messageOf, setFirstPassword } from "../api";
+import { Logo } from "../components/Logo";
 
 type Props = { onDone: () => void };
 
@@ -40,6 +41,7 @@ export function SetPassword({ onDone }: Props) {
   return (
     <main className="gate">
       <form className="card" onSubmit={submit}>
+        <Logo size={72} />
         <h1>Welcome to Outpost</h1>
         <p className="muted small">Choose the password you will sign in with. There is one account.</p>
         <div className="field" style={{ marginTop: 16 }}>

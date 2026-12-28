@@ -27,6 +27,7 @@ const PRINTER = {
       is_private: true,
       maker: null,
       reported_name: null,
+      ssid: null,
       ip_address: "192.168.1.42",
       first_seen_at: daysAgo(50),
       last_seen_at: minutesAgo(15),

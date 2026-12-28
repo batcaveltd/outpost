@@ -1,6 +1,7 @@
 # Update Log
 
 ## 2026-12-27
+* Added WiFi networks from the UniFi controller to [architecture](architecture.md) and migration `0015` to [data model](data-model.md).
 * **WO-0012**: Added the daily summary, the `discord` Activity filter and the four Discord figures to [architecture](architecture.md); migration `0014` (`network_daily_summaries`, the `daily_summary` kinds), the summary settings keys and Discord retention to [data model](data-model.md); the summary check to [Connecting Discord](playbooks/connecting-discord.md).
 * **WO-0011**: Added chat in Discord (reading channel messages, `ask` and `pick` with source `discord`, the chat outbox kinds, Undo, Pick and Neither buttons, From Discord) to [architecture](architecture.md); migration `0013` (`chat_messages.origin`, `chat_reply` and `chat_notice`, `body`, `in_reply_to`) to [data model](data-model.md); the channel check to [Chat and the local model](playbooks/chat-and-the-local-model.md) and [Connecting Discord](playbooks/connecting-discord.md).
 * **WO-0010**: Added buttons in Discord (the Gateway, rendering, handling, `handled` in chat) and undoable false alarms to [architecture](architecture.md); migration `0012` (source `discord`, kind `alert_false_alarm`, `network_activity.alert_id`) to [data model](data-model.md); the buttons check to [Connecting Discord](playbooks/connecting-discord.md).

@@ -81,6 +81,8 @@ class MonitorState(Base):
     range_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # When retention last deleted old history (R61), migration 0008.
     retention_ran_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # When the UniFi controller was last read, migration 0015. Null means never.
+    wifi_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -139,6 +141,9 @@ class Address(Base):
     maker: Mapped[str | None] = mapped_column(String(200))
     reported_name: Mapped[str | None] = mapped_column(String(255))
     ip_address: Mapped[IPv4Address] = mapped_column(INET)
+    # The WiFi network it was on when it last answered, migration 0015. Null when it was not a
+    # WiFi client then, or no controller is set up.
+    ssid: Mapped[str | None] = mapped_column(String(32))
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

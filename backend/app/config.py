@@ -5,7 +5,7 @@ from ipaddress import IPv4Network, IPv6Network, ip_network
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings
 
 type Network = IPv4Network | IPv6Network
@@ -46,6 +46,15 @@ class Settings(BaseSettings):
     # How Outpost reaches Discord: `http` calls Discord's API; `fake` answers as server Home,
     # channel network and account chris with the secret `outpost-dev`, for development.
     discord_client: Literal["http", "fake"] = "http"
+    # The home's self-hosted UniFi controller, for the WiFi network each device is on. Only the
+    # monitor reads it. Blank turns this off. Use a local account with the read-only role.
+    unifi_url: str = ""
+    unifi_username: str = ""
+    unifi_password: SecretStr = SecretStr("")
+    unifi_site: str = "default"
+    # The controller's own certificate is self-signed. Set false only when it runs on this
+    # same machine, where the traffic never crosses the network.
+    unifi_verify_tls: bool = True
 
     @field_validator("tz")
     @classmethod

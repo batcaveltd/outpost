@@ -35,6 +35,8 @@ Edit `infra/.env`:
 | `CHAT_MODEL` | The Qwen size chat uses. `qwen3:4b` is faster without a GPU. |
 | `WEB_PORT` | Optional. The port the site answers on, 80 by default. |
 | `DB_HOST_PORT` | Optional. The loopback port the monitor reaches the database on, 5432 by default. Change it if the host already runs Postgres. |
+| `UNIFI_URL`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` | Optional. A self-hosted UniFi controller and a local read-only account on it, to show which WiFi network each device is on. |
+| `UNIFI_SITE`, `UNIFI_VERIFY_TLS` | Optional. The controller's site (`default`), and `false` to accept its self-signed certificate; do that only when it runs on this same machine. |
 
 `infra/.env` is ignored by git. Never commit it.
 
