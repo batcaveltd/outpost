@@ -45,6 +45,7 @@ from app.discord.models import (
     DiscordMessage,
     DiscordUnreachablePeriod,
 )
+from app.network.dns_state import failure_of
 from app.network.models import Activity, Address, Alert, Device, NoDataPeriod, StatePeriod
 from app.network.settings import NetworkSettings, read_settings
 from app.network.words import in_quiet_hours
@@ -80,11 +81,11 @@ def open_period(session: Session) -> DiscordUnreachablePeriod | None:
 def mentions(settings: NetworkSettings, alert_kind: str) -> bool:
     """Whether an alert of this kind mentions the linked account outside quiet hours (R14)."""
     choice = settings.discord_mentions
-    if alert_kind in ("down", "repeated"):
+    if alert_kind in ("down", "repeated", "dns_failing"):
         return choice.down
     if alert_kind in ("new_device", "rejoin"):
         return choice.new_devices
-    if alert_kind == "up":
+    if alert_kind in ("up", "dns_working"):
         return choice.up
     return False
 
@@ -162,6 +163,32 @@ def queue_outage_end(
     session.flush()
 
 
+def queue_dns_end(session: Session, failing_from: datetime, working: Alert) -> None:
+    """DNS works again (PRD-0003): its failing messages are marked for an edit, as a Down
+    message is, and the alert that it works, when it was sent, replies to the latest."""
+    failing = list(
+        session.scalars(
+            select(DiscordMessage)
+            .join(Alert, Alert.id == DiscordMessage.alert_id)
+            .join(Activity, Activity.id == Alert.activity_id)
+            .where(
+                Activity.kind == "dns_changed",
+                Alert.kind != "dns_working",
+                Activity.at >= failing_from,
+                DiscordMessage.kind == "alert",
+                DiscordMessage.status.in_(("pending", "posted")),
+            )
+            .order_by(DiscordMessage.id.desc())
+        )
+    )
+    for message in failing:
+        message.edit_pending = True
+    reply = session.scalar(select(DiscordMessage).where(DiscordMessage.alert_id == working.id))
+    if failing and reply is not None:
+        reply.reply_to_id = failing[0].id
+    session.flush()
+
+
 def queue_restart_summary(
     session: Session, settings: NetworkSettings, message: ChatMessage, now: datetime
 ) -> DiscordMessage | None:
@@ -227,6 +254,30 @@ def _since(entry: Activity, fallback: datetime) -> datetime:
     return datetime.fromisoformat(since) if isinstance(since, str) else fallback
 
 
+def _render_dns(
+    session: Session,
+    choices: render.Choices,
+    alert: Alert,
+    entry: Activity,
+    now: datetime,
+    edit: bool,
+    account: str | None,
+) -> Payload:
+    """An alert about the DNS check. A failing one is edited once that failure is over."""
+    from app.discord.actions import dns_actions
+
+    failure = failure_of(session, entry) if alert.kind != "dns_working" else None
+    over = edit and failure is not None and failure.ended_at is not None
+    return render.dns_alert(
+        choices,
+        text=alert.text,
+        working=alert.kind == "dns_working",
+        over=(failure.started_at, failure.ended_at) if over else None,
+        now=now,
+        actions=dns_actions(session, alert, account, now, over=over),
+    )
+
+
 def _render_alert(
     session: Session,
     choices: render.Choices,
@@ -238,6 +289,8 @@ def _render_alert(
     if alert.kind == "test":
         return render.send_test_message(choices)
     entry = session.get(Activity, alert.activity_id) if alert.activity_id else None
+    if entry is not None and entry.kind == "dns_changed":
+        return _render_dns(session, choices, alert, entry, now, edit, account)
     device = session.get(Device, entry.device_id) if entry and entry.device_id else None
     if entry is None or device is None:
         raise Gone

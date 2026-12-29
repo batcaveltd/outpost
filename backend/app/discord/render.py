@@ -250,6 +250,36 @@ def up_alert(
     )
 
 
+def dns_alert(
+    choices: Choices,
+    *,
+    text: str,
+    working: bool,
+    over: tuple[datetime, datetime] | None,
+    now: datetime,
+    actions: Actions = NO_ACTIONS,
+) -> Payload:
+    """An alert about the DNS check (PRD-0003 R24, R26); `text` is the alert as chat shows
+    it. `over` is when the failure it was about started and ended, once it has."""
+    title, _, rest = text.partition(". ")
+    title = f"{title.rstrip('.')}."
+    if over is not None:
+        start, end = over
+        title = "This DNS problem is over."
+        rest = (
+            f"{text.partition('. ')[0].rstrip('.')}, from {clock_on(start, now)} to "
+            f"{clock_on(end, now)}, for {length(end - start)}."
+        )
+    return _message(
+        choices,
+        title=title,
+        description=rest,
+        color=GREEN if working or over is not None else RED,
+        link="/",
+        actions=actions,
+    )
+
+
 def new_device_alert(
     choices: Choices,
     *,

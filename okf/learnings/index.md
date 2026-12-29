@@ -1,5 +1,6 @@
 # Learning
 
+* [A DNS cache hides that the internet is gone](a-dns-cache-hides-that-the-internet-is-gone.md) - Why does the DNS check look up a new, made-up name every time instead of a well-known one, and which internet name should not be used with Unbound?
 * [A failed request rolls back test setup that was not committed](a-failed-request-rolls-back-test-setup-that-was-not-committed.md) - Why did rows a test created vanish after an API call that returned 409 or 404, and how should a test that expects an error response set up its data?
 * [A full sweep misses healthy devices](a-full-sweep-misses-healthy-devices.md) - Why did a device that was plainly working go 20 minutes without answering a check, and why does the scanner ask missed devices a second time?
 * [A port conflict can pass the health check against another app](a-port-conflict-can-pass-health-against-another-app.md) - Why did WO-0001's proof pass HEALTH and AC1 but fail everything else, and why are the dev ports 8003 and 5176?

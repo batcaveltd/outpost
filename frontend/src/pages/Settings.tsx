@@ -11,6 +11,7 @@ import {
 import { Appearance } from "../components/Appearance";
 import { ChangePassword } from "../components/ChangePassword";
 import { DiscordCard } from "../components/DiscordCard";
+import { IntegrationsSection } from "../components/IntegrationsSection";
 import { SendTest } from "../components/SendTest";
 import { Measures } from "./Measures";
 
@@ -463,6 +464,7 @@ export function Settings() {
           {save.kind === "saving" ? "Saving…" : "Save settings"}
         </button>
       </form>
+      <IntegrationsSection discord={discordChannel} />
       <DiscordCard />
       <Appearance />
       <Measures />

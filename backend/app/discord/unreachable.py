@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 from app.discord.client import DiscordClient, DiscordError, DiscordRateLimited, DiscordUnreachable
 from app.discord.models import CHAT_KINDS, DiscordMessage, DiscordUnreachablePeriod
 from app.discord.outbox import NOT_CONNECTED, connected, mentions, open_period, settle_summary
+from app.network.dns_state import failure_of
 from app.network.models import Activity, Alert, Device, StatePeriod
 from app.network.settings import read_settings
 from app.network.words import clock, in_quiet_hours, length
@@ -112,6 +113,12 @@ def _still_down(session: Session, alert: Alert) -> bool:
     return outage is not None and outage.ended_at is None
 
 
+def _dns_still_failing(session: Session, alert: Alert) -> bool:
+    entry = session.get(Activity, alert.activity_id) if alert.activity_id else None
+    failure = failure_of(session, entry) if entry is not None else None
+    return failure is not None and failure.ended_at is None
+
+
 def recover(session: Session, period: DiscordUnreachablePeriod, now: datetime) -> None:
     """Discord answers again: close the period, record it, and queue the catch-up and the
     outage messages of devices still down."""
@@ -152,7 +159,9 @@ def recover(session: Session, period: DiscordUnreachablePeriod, now: datetime) -
     for row in held:
         row.status = "caught_up"
     for _, alert in alerts:
-        if alert.kind == "down" and _still_down(session, alert):
+        if (alert.kind == "down" and _still_down(session, alert)) or (
+            alert.kind == "dns_failing" and _dns_still_failing(session, alert)
+        ):
             session.add(
                 DiscordMessage(
                     kind="alert",

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
+import { parseOverview } from "../api";
 import { Overview } from "./Overview";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -177,4 +178,20 @@ it("shows an error when the overview cannot be loaded", async () => {
 
   const alerts = await screen.findAllByRole("alert");
   expect(alerts[0]?.textContent).toBe("The overview could not be loaded: Internal Server Error");
+});
+
+it("shows DNS only while its check is on", () => {
+  const question = { milliseconds: 4, failing_since: null };
+  const dns = {
+    state: "working",
+    failing_since: null,
+    checked_at: minutesAgo(0),
+    server: question,
+    internet: question,
+    device: null,
+    page_url: null,
+    muted_until: null,
+  };
+  expect(parseOverview({ ...OVERVIEW, dns: null }).dns).toBeNull();
+  expect(parseOverview({ ...OVERVIEW, dns }).dns?.state).toBe("working");
 });

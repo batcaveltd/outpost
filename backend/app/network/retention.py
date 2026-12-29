@@ -1,10 +1,10 @@
 """Retention (R61, Q16): history older than the "Keep history for" setting is deleted.
 
 History is checks, Activity, state periods, No data periods, alerts, chat messages, and
-Discord's messages, daily summaries and unreachable periods (PRD-0002). A
-state or No data period still open at the cutoff is kept until it ends, and so is the
-Activity entry of a No data period that is kept. Devices, addresses, IP history and settings
-are not history and are never deleted here. The monitor runs this once a day.
+Discord's messages, daily summaries and unreachable periods (PRD-0002), and DNS failures
+(PRD-0003). A state, No data or DNS period still open at the cutoff is kept until it ends, and
+so is the Activity entry of a No data period that is kept. Devices, addresses, IP history and
+settings are not history and are never deleted here. The monitor runs this once a day.
 """
 
 import calendar
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.chat.models import ChatMessage
 from app.discord.models import DailySummary, DiscordMessage, DiscordUnreachablePeriod
 from app.network.checks import monitor_state
-from app.network.models import Activity, Alert, Check, NoDataPeriod, StatePeriod
+from app.network.models import Activity, Alert, Check, DnsPeriod, NoDataPeriod, StatePeriod
 from app.network.settings import read_settings
 
 EVERY = timedelta(days=1)
@@ -36,6 +36,7 @@ class RetentionResult:
     discord_messages: int
     daily_summaries: int
     unreachable_periods: int
+    dns_periods: int
 
 
 def months_before(at: datetime, months: int) -> datetime:
@@ -95,6 +96,10 @@ def delete_old_history(session: Session, now: datetime) -> RetentionResult:
             NoDataPeriod.ended_at.is_not(None), NoDataPeriod.ended_at < cutoff
         ),
     )
+    dns_periods = _run(
+        session,
+        delete(DnsPeriod).where(DnsPeriod.ended_at.is_not(None), DnsPeriod.ended_at < cutoff),
+    )
     checks = _run(session, delete(Check).where(Check.started_at < cutoff))
     session.expire_all()
     return RetentionResult(
@@ -108,6 +113,7 @@ def delete_old_history(session: Session, now: datetime) -> RetentionResult:
         discord_messages=discord_messages,
         daily_summaries=daily_summaries,
         unreachable_periods=unreachable_periods,
+        dns_periods=dns_periods,
     )
 
 

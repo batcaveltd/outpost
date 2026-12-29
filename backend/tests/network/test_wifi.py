@@ -6,9 +6,8 @@ import logging
 import httpx
 import pytest
 
-from app.config import Settings
 from app.network.monitor import tick
-from app.network.wifi import RETRY_SECONDS, UnifiWifi, WifiError, build_wifi_source, parse_clients
+from app.network.wifi import RETRY_SECONDS, UnifiWifi, WifiError, parse_clients
 
 from .conftest import RecordingScanner, at, host, scan
 
@@ -106,19 +105,6 @@ def test_odd_rows_are_skipped_and_an_odd_list_is_an_error():
     assert parse_clients({"data": rows}) == {LAMP: "IoT"}
     with pytest.raises(WifiError):
         parse_clients({"data": None})
-
-
-def test_it_is_off_without_a_url_or_a_full_account():
-    def settings(**values: str) -> Settings:
-        return Settings(database_url="postgresql://unused", **values)
-
-    assert build_wifi_source(settings()) is None
-    assert build_wifi_source(settings(unifi_url="https://unifi.example")) is None
-    full = settings(
-        unifi_url="https://unifi.example", unifi_username="outpost", unifi_password=PASSWORD
-    )
-    assert build_wifi_source(full) is not None
-    assert PASSWORD not in repr(full)
 
 
 def networks(client) -> dict[str, str | None]:

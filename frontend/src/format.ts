@@ -53,6 +53,11 @@ export function when(iso: string, now: Date = new Date()): string {
   return `${day}, ${clock(iso)}`;
 }
 
+/** After "since": 6:49 PM; yesterday, 9:15 PM; Sun Dec 20, 2:10 AM. */
+export function sinceWhen(iso: string, now: Date = new Date()): string {
+  return when(iso, now).replace(/^Today, /, "").replace(/^Yesterday/, "yesterday");
+}
+
 export function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
 }

@@ -11,5 +11,5 @@ export function ActivityDevice({ entry }: { entry: ActivityEntry }) {
       </Link>
     );
   }
-  return <span className="muted">{entry.kind === "no_data" ? "Monitor" : ""}</span>;
+  return <span className="muted">{entry.kind === "no_data" ? "Monitor" : entry.kind.startsWith("dns_") ? "DNS" : ""}</span>;
 }
