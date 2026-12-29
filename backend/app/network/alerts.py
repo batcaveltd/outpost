@@ -24,6 +24,10 @@ for it.
 A sent alert is also queued for the Discord channel (`app.discord.outbox`, PRD-0002 R10)
 beside the ntfy post; so are the restart summary and the quiet-hours summary. These rules
 decide what is sent; the outbox only decides mentions and silence.
+
+Alerts about the DNS check (PRD-0003 R24 to R27) go through the same function. They are the
+ones most likely to be raised while the internet is out, so their phone notification is
+tried again for a day when ntfy gave no answer (`retry_unsent`).
 """
 
 from dataclasses import dataclass
@@ -47,7 +51,7 @@ from app.discord.outbox import (
     queue_restart_summary,
 )
 from app.network.models import Activity, Alert, Device, StatePeriod
-from app.network.notifier import Notifier, NotifierError, NtfyNotifier
+from app.network.notifier import Notifier, NotifierError, NotifierUnreachable, NtfyNotifier
 from app.network.settings import NetworkSettings, read_settings
 
 # The words live in `words.py`; they are imported here for the modules that use them.
@@ -61,6 +65,8 @@ from app.network.words import (  # noqa: F401
 )
 
 REPEAT_WINDOW = timedelta(minutes=60)
+# How long a phone notification about DNS that could not be sent is tried again (R27).
+RETRY_FOR = timedelta(hours=24)
 
 NOT_SENT_FIRST_SCAN = "No alert. Found by the first scan."
 NOT_SENT_RESTART = (
@@ -114,13 +120,14 @@ def send_alert(
     device: Device | None = None,
     reason_not_sent: str | None = None,
     combined_count: int | None = None,
+    retry: bool = False,
 ) -> Alert:
     """Send an alert about `entry`, or record why it was not sent.
 
     A reason the caller already found (the repeat or restart rule) is kept; otherwise the
     first-scan and mute rules decide. A sent alert is stored as a chat message and posted to
     the notification channel in settings. A channel failure is recorded on the alert and
-    does not stop the chat message.
+    does not stop the chat message; with `retry`, one that ntfy never answered is tried again.
     """
     if reason_not_sent is None and rules.first_scan:
         reason_not_sent = NOT_SENT_FIRST_SCAN
@@ -150,7 +157,7 @@ def send_alert(
         alert.held_at = now
         alert.channel_note = f"Held for quiet hours. In the {time_of_day(quiet.end)} summary."
     else:
-        _post(rules.settings, rules.notifier, alert, now)
+        _post(rules.settings, rules.notifier, alert, now, retry)
     session.flush()
     return alert
 
@@ -169,7 +176,13 @@ def _title(text: str) -> str:
     return title.rstrip(".")
 
 
-def _post(settings: NetworkSettings, notifier: Notifier, alert: Alert, now: datetime) -> None:
+def _post(
+    settings: NetworkSettings,
+    notifier: Notifier,
+    alert: Alert,
+    now: datetime,
+    retry: bool = False,
+) -> None:
     if (note := _channel_note(settings)) is not None or settings.ntfy_topic_url is None:
         alert.channel_note = note
         return
@@ -177,8 +190,59 @@ def _post(settings: NetworkSettings, notifier: Notifier, alert: Alert, now: date
         notifier.post(settings.ntfy_topic_url, _title(alert.text), alert.text)
     except NotifierError as error:
         alert.channel_note = f"Not posted: {error}."
+        if retry and isinstance(error, NotifierUnreachable):
+            alert.retry_until = now + RETRY_FOR
+            alert.channel_note += " Outpost will try again."
     else:
         alert.channel_posted_at = now
+
+
+def retry_unsent(
+    session: Session, settings: NetworkSettings, notifier: Notifier, now: datetime
+) -> list[Alert]:
+    """Try again to post the DNS alerts ntfy could not be reached for, as one notification
+    that says when each happened (PRD-0003 R27). Returns those posted. Waits for quiet hours
+    to end, and gives up on an alert when its `retry_until` has passed."""
+    waiting = list(
+        session.scalars(
+            select(Alert)
+            .where(Alert.retry_until.is_not(None))
+            .order_by(Alert.sent_at, Alert.changed_at, Alert.id)
+        )
+    )
+    if not waiting:
+        return []
+    note = _channel_note(settings)
+    for alert in list(waiting):
+        if note is not None or (alert.retry_until is not None and alert.retry_until <= now):
+            alert.retry_until = None
+            alert.channel_note = note or "Not posted: ntfy could not be reached for a day."
+            waiting.remove(alert)
+    if not waiting or settings.ntfy_topic_url is None:
+        session.flush()
+        return []
+    if in_quiet_hours(settings.quiet_hours, now):
+        return []
+    lines = [f"{clock_on(a.changed_at, now)}: {a.text}" for a in waiting]
+    title = f"Sent late: {_title(waiting[0].text)}"
+    if len(waiting) > 1:
+        title = f"{len(waiting)} alerts sent late"
+    try:
+        notifier.post(settings.ntfy_topic_url, title, "\n".join(lines))
+    except NotifierUnreachable:
+        return []
+    except NotifierError as error:
+        for alert in waiting:
+            alert.retry_until = None
+            alert.channel_note = f"Not posted: {error}."
+        session.flush()
+        return []
+    for alert in waiting:
+        alert.retry_until = None
+        alert.channel_posted_at = now
+        alert.channel_note = f"Posted late, at {clock(now)}: ntfy could not be reached before."
+    session.flush()
+    return waiting
 
 
 def send_quiet_hours_summary(
@@ -208,11 +272,13 @@ def send_quiet_hours_summary(
     title = f"{count} during quiet hours"
     lines = [f"{clock_on(a.sent_at or a.changed_at, now)}: {a.text}" for a in held]
     note = _channel_note(settings)
+    unreachable = False
     if note is None and settings.ntfy_topic_url is not None:
         try:
             notifier.post(settings.ntfy_topic_url, title, "\n".join(lines))
         except NotifierError as error:
             note = f"Summary not posted: {error}."
+            unreachable = isinstance(error, NotifierUnreachable)
     posted_note = f"Held for quiet hours. In the {clock(now)} summary."
     for alert in held:
         alert.summary_at = now
@@ -221,8 +287,16 @@ def send_quiet_hours_summary(
             alert.channel_note = posted_note
         else:
             alert.channel_note = f"Held for quiet hours. {note}"
+            if unreachable and _about_dns(session, alert):
+                alert.retry_until = now + RETRY_FOR
+                alert.channel_note += " Outpost will try again."
     session.flush()
     return held
+
+
+def _about_dns(session: Session, alert: Alert) -> bool:
+    entry = session.get(Activity, alert.activity_id) if alert.activity_id else None
+    return entry is not None and entry.kind == "dns_changed"
 
 
 class Destination(BaseModel):

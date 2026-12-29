@@ -18,11 +18,12 @@ from app.discord.outcomes import (
 )
 from app.network.checks import display_name
 from app.network.devices import Source, get_device, record_change
+from app.network.integrations import dns_config
 from app.network.models import Activity, Alert, Device
 from app.network.undo import UndoState, undo_states
 from app.network.words import clock_on
 
-type ActivityFilter = Literal["all", "state", "new", "changes", "monitor", "discord"]
+type ActivityFilter = Literal["all", "state", "new", "changes", "monitor", "discord", "dns"]
 
 PAGE_MAX = 200
 
@@ -39,6 +40,8 @@ _FILTERS: dict[str, ColumnElement[bool]] = {
         Activity.kind.in_(("daily_summary", "discord_unreachable")),
         Activity.source == "discord",
     ),
+    # Changes of DNS state, and muting its alerts (PRD-0003 R28).
+    "dns": Activity.kind.in_(("dns_changed", "dns_muted")),
 }
 
 
@@ -94,6 +97,8 @@ class ActivityPage(BaseModel):
     # Entries matching the filters, across all pages.
     total: int
     has_more: bool
+    # Whether to offer the DNS filter: only while the DNS check is on (PRD-0003 R2).
+    dns: bool = False
 
 
 def alert_read(alert: Alert, discord: DiscordOutcome | None = None) -> AlertRead:
@@ -183,7 +188,12 @@ def list_activity(
                 daily_summary=daily.get(entry.id),
             )
         )
-    return ActivityPage(entries=entries, total=total, has_more=offset + len(entries) < total)
+    return ActivityPage(
+        entries=entries,
+        total=total,
+        has_more=offset + len(entries) < total,
+        dns=dns_config(session) is not None,
+    )
 
 
 def mark_false_alarm(session: Session, alert_id: UUID, now: datetime, source: Source) -> AlertRead:
@@ -201,7 +211,8 @@ def mark_false_alarm(session: Session, alert_id: UUID, now: datetime, source: So
         alert.false_alarm_at = now
         entry = session.get(Activity, alert.activity_id) if alert.activity_id else None
         device = session.get(Device, entry.device_id) if entry and entry.device_id else None
-        what = f"the {clock_on(alert.sent_at, now)} alert"
+        about = "DNS " if entry is not None and entry.kind == "dns_changed" else ""
+        what = f"the {clock_on(alert.sent_at, now)} {about}alert"
         record_change(
             session,
             device,

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { type ChatAlert, markFalseAlarm, messageOf, muteDevice } from "../api";
+import { type ChatAlert, markFalseAlarm, messageOf, muteDevice, muteDns } from "../api";
 import { clock } from "../format";
 
 type Props = {
@@ -11,7 +11,7 @@ type Props = {
   onUndo?: (activityId: string) => Promise<void>;
 };
 
-const MARK: Record<string, string> = { new_device: " newd", rejoin: " newd", up: " okd" };
+const MARK: Record<string, string> = { new_device: " newd", rejoin: " newd", up: " okd", dns_working: " okd" };
 
 /** An alert in chat (R42), with a link to the device and, for Down, the three actions (R53).
  * An alert handled from Discord says what changed and when, with Undo (PRD-0002 R52).
@@ -41,6 +41,8 @@ export function AlertCard({ text, alert, onChanged, onUndo }: Props) {
   const deviceId = alert?.deviceId ?? null;
   const falseAlarm = alert?.falseAlarmAt !== null && alert?.falseAlarmAt !== undefined;
   const handled = alert?.handled ?? null;
+  // A combined alert about no device is about DNS too (PRD-0003 R25).
+  const aboutDns = alert !== null && (alert.kind.startsWith("dns_") || (alert.kind === "repeated" && deviceId === null));
 
   return (
     <div className={`bubble alert${MARK[alert?.kind ?? ""] ?? ""}`}>
@@ -48,7 +50,18 @@ export function AlertCard({ text, alert, onChanged, onUndo }: Props) {
       {rest}
       {alert && alert.kind !== "test" && (
         <div className="actions">
-          {alert.kind === "new_device" ? (
+          {aboutDns ? (
+            <>
+              <Link className="button" to="/">
+                Open Overview
+              </Link>
+              {alert.kind !== "dns_working" && (
+                <button type="button" disabled={busy} onClick={() => run(() => muteDns(60), "Muted for 1 hour.")}>
+                  Mute 1 hour
+                </button>
+              )}
+            </>
+          ) : alert.kind === "new_device" ? (
             <Link className="button" to="/review">
               Review it
             </Link>

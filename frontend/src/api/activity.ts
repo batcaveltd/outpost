@@ -2,7 +2,7 @@ import { type UndoState, parseUndo } from "./chat";
 import { request } from "./client";
 import { type Json, bool, list, num, numOrNull, oneOf, rec, str, strOrNull } from "./parse";
 
-export const ACTIVITY_FILTERS = ["all", "state", "new", "changes", "monitor", "discord"] as const;
+export const ACTIVITY_FILTERS = ["all", "state", "new", "changes", "monitor", "discord", "dns"] as const;
 export type ActivityFilter = (typeof ACTIVITY_FILTERS)[number];
 
 export type AlertInfo = {
@@ -93,7 +93,8 @@ function parseSummaryOutcome(value: unknown): SummaryOutcome | null {
   };
 }
 
-export type ActivityPage = { entries: ActivityEntry[]; total: number; hasMore: boolean };
+/** `dns`: whether the DNS check is on, and so whether its filter is offered (PRD-0003 R28). */
+export type ActivityPage = { entries: ActivityEntry[]; total: number; hasMore: boolean; dns: boolean };
 
 function parseAlert(o: Json): AlertInfo {
   return {
@@ -144,7 +145,7 @@ function parseEntry(o: Json): ActivityEntry {
 
 export function parseActivityPage(body: unknown): ActivityPage {
   const o = rec(body, "activity");
-  return { entries: list(o, "entries", parseEntry), total: num(o, "total"), hasMore: bool(o, "has_more") };
+  return { entries: list(o, "entries", parseEntry), total: num(o, "total"), hasMore: bool(o, "has_more"), dns: o.dns === true };
 }
 
 const BASE = "/api/v1/network";

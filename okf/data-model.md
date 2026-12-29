@@ -66,7 +66,22 @@ it; an Undo copies it from the entry it undid.
 - Indexes on `network_state_periods.ended_at` and `network_no_data_periods.ended_at`, which
   retention filters by.
 
-`0015` (WiFi networks, filled only when `UNIFI_URL` is set):
+`0016` (PRD-0003, integrations and the DNS check):
+
+- `network_integrations`: one row per integration set up in Settings, by `key`: `enabled`, its
+  settings (`config`), its `secret`, `from_environment`, and whether it works (`last_ok_at`,
+  `failing_since`, `failing_note`). A null `config` means it was removed.
+- `network_integration_tests`: a press of Test, run by the monitor. A `CHECK` keeps no secret
+  on a finished one.
+- `network_dns_state`: the DNS check's one row, with its state, each question's last result and
+  the failed checks in a row.
+- `network_dns_periods`: a stretch DNS failed in one way; at most one is open. `failing_from`
+  is when DNS stopped working, the same for periods that follow each other.
+- `network_activity` gains the kinds `dns_changed` and `dns_muted`, `network_alerts` the kinds
+  `dns_failing` and `dns_working`. These name no device, and neither does a `repeated` alert
+  about DNS. `network_alerts.retry_until`: its phone notification is tried again until then.
+
+`0015` (WiFi networks, filled only while UniFi is on):
 
 - `network_addresses.ssid`: the WiFi network the address was on when it last answered. Null
   when it answered without being a WiFi client. A silent address keeps its last one.
@@ -79,7 +94,8 @@ it; an Undo copies it from the entry it undid.
 than `retention_months`: `network_checks` by `started_at`, `network_activity` by `at`
 (cascading its alerts), state and No data periods by `ended_at` (open ones are kept until
 they end, and a kept No data period keeps its Activity entry), `network_alerts` by
-`changed_at`, and `chat_messages` by `at`. Devices, addresses, IP history, settings and the
+`changed_at`, `chat_messages` by `at`, and DNS failures by `ended_at` (an open one is kept).
+Devices, addresses, IP history, settings and the
 Discord connection are never deleted by retention. `network_discord_messages` rows go with
 the alert, chat message, No data period or daily summary they are about (cascade), and the
 rest by `queued_at`. `network_daily_summaries` go by `due_at`, and unreachable periods by

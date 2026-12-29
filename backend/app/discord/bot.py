@@ -43,6 +43,7 @@ from app.discord.client import (
 )
 from app.discord.interactions import dispatcher
 from app.discord.outbox import connected, deliver_next, edit_next
+from app.network import backup_dns
 
 log = logging.getLogger("app.discord.bot")
 
@@ -151,11 +152,14 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
     def sessions() -> Session:
         return Session(engine())
 
+    backup_dns.install()
     start_gateway(sessions, client)
     log.info("started")
     while True:
         heartbeat.touch()
         try:
+            with sessions() as session, session.begin():
+                backup_dns.refresh(session)
             run_pass(sessions, client, utc_now, time.sleep)
         except SQLAlchemyError as error:
             # The api applies migrations on start; until it has, the table may not exist.

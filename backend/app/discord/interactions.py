@@ -39,6 +39,8 @@ from app.discord.outbox import Gone, connected, render_row
 from app.network.activity import mark_false_alarm
 from app.network.checks import display_name
 from app.network.devices import NAME_MAX, mute_device
+from app.network.dns_check import DnsOff, mute_dns
+from app.network.dns_state import dns_state
 from app.network.models import Activity, Alert, Device
 from app.network.review import KeepItem, KeepRequest, keep_devices, mark_not_recognized
 from app.network.settings import read_settings
@@ -244,6 +246,30 @@ def _act(
     return None
 
 
+def _act_on_dns(session: Session, pressed: Pressed, alert: Alert, now: datetime) -> None:
+    """Carry out a press on an alert about the DNS check (PRD-0003 R26)."""
+    until = dns_state(session).muted_until
+    muted = until is not None and until > now
+    try:
+        if pressed.action == "mute":
+            if muted and until is not None:
+                raise _Refused(f"DNS is already muted until {clock_on(until, now)}. {NOTHING}")
+            mute_dns(session, MUTE_MINUTES, now, "discord", alert)
+        elif pressed.action == "unmute":
+            if not muted:
+                raise _Refused(f"DNS is not muted. {NOTHING}")
+            mute_dns(session, 0, now, "discord", alert)
+        elif pressed.action == "false_alarm":
+            if alert.false_alarm_at is not None:
+                when = clock_on(alert.false_alarm_at, now)
+                raise _Refused(f"This alert was already marked a false alarm at {when}. {NOTHING}")
+            mark_false_alarm(session, alert.id, now, "discord")
+        else:
+            raise _Refused(UNKNOWN)
+    except DnsOff as error:
+        raise _Refused(f"The DNS check is off. {NOTHING}") from error
+
+
 def _updated(
     session: Session, row: DiscordMessage, connection: DiscordConnection, now: datetime
 ) -> Payload:
@@ -345,11 +371,16 @@ def handle(session: Session, interaction: dict[str, Any], now: datetime) -> Payl
         return private(REMOVED if alert_gone else UNKNOWN)
     alert = session.get_one(Alert, pressed.alert_id)
     entry = session.get(Activity, alert.activity_id) if alert.activity_id else None
+    about_dns = entry is not None and entry.kind == "dns_changed"
     device = session.get(Device, entry.device_id) if entry and entry.device_id else None
-    if device is None:
+    if device is None and not about_dns:
         return private(REMOVED)
+    instead: Payload | None = None
     try:
-        instead = _act(session, pressed, interaction, alert, device, now)
+        if device is None:
+            _act_on_dns(session, pressed, alert, now)
+        else:
+            instead = _act(session, pressed, interaction, alert, device, now)
     except _Refused as refused:
         # Nothing changed on the device; the message catches up with it (R30).
         row.edit_pending = row.status == "posted"

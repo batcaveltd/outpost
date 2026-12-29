@@ -44,6 +44,18 @@ const MEASURES = {
   review: { waiting: 2, oldest_since: null },
 };
 
+const INTEGRATIONS_URL = "/api/v1/network/integrations";
+const OFF = {
+  enabled: false,
+  config: null,
+  secret_saved_at: null,
+  from_environment: false,
+  status: "off",
+  last_ok_at: null,
+  failing_since: null,
+  note: null,
+};
+
 const DISCORD_URL = "/api/v1/network/discord";
 const NOT_CONNECTED = {
   status: "not_connected",
@@ -79,6 +91,7 @@ function stubFetch(
 ) {
   const mock = vi.fn((url: string, init?: RequestInit) => {
     if (url === MEASURES_URL) return measures(url, init);
+    if (url === INTEGRATIONS_URL) return Promise.resolve(reply(200, { dns: OFF, unifi: OFF }));
     if (url === DISCORD_URL) return Promise.resolve(reply(200, discord));
     return handler(url, init);
   });

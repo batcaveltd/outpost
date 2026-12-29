@@ -4,12 +4,12 @@ and the overview, device and Review routes that call `devices.py` and `review.py
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, field_validator
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 from sqlalchemy.orm import Session
 
 from app.auth.deps import current_account
@@ -46,6 +46,24 @@ from app.network.devices import (
     read_overview,
     remove_device,
     update_device,
+)
+from app.network.dns_check import DnsCard, DnsOff, mute_dns, read_dns_card
+from app.network.integrations import (
+    DnsBody,
+    DnsSave,
+    IntegrationInvalid,
+    IntegrationNotFound,
+    IntegrationsRead,
+    Key,
+    TestRead,
+    UnifiBody,
+    UnifiSave,
+    read_integrations,
+    read_test,
+    remove_integration,
+    request_test,
+    save_dns,
+    save_unifi,
 )
 from app.network.measures import Measures, read_measures
 from app.network.monitor import heartbeat_gap
@@ -186,11 +204,19 @@ def time_zone(tz: str = Query("UTC", max_length=64)) -> ZoneInfo:
         ) from error
 
 
+class OverviewRead(Overview):
+    # DNS (PRD-0003 R18); null while the DNS check is off.
+    dns: DnsCard | None
+
+
 @router.get("/overview")
 def get_overview(
     tz: ZoneInfo = Depends(time_zone), session: Session = Depends(get_session)
-) -> Overview:
-    return read_overview(session, datetime.now(UTC), tz)
+) -> OverviewRead:
+    now = datetime.now(UTC)
+    return OverviewRead(
+        **read_overview(session, now, tz).model_dump(), dns=read_dns_card(session, now)
+    )
 
 
 @router.get("/devices")
@@ -333,3 +359,78 @@ def post_false_alarm(alert_id: UUID, session: Session = Depends(get_session)) ->
         raise HTTPException(
             status.HTTP_409_CONFLICT, "This alert was not sent, so it cannot be a false alarm"
         ) from error
+
+
+# --- Integrations and the DNS check (PRD-0003) -----------------------------------------------
+
+
+@contextmanager
+def integration_errors() -> Iterator[None]:
+    try:
+        yield
+    except IntegrationInvalid as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    except IntegrationNotFound as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such test") from error
+
+
+def _with_secret[B: BaseModel](model: type[B], sent: object) -> B:
+    """Check a body that holds a password here, not in FastAPI, whose 422 repeats what was
+    sent (R4)."""
+    try:
+        return model.model_validate(sent)
+    except ValidationError as error:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            error.errors(include_input=False, include_url=False, include_context=False),
+        ) from None
+
+
+@router.get("/integrations")
+def get_integrations(session: Session = Depends(get_session)) -> IntegrationsRead:
+    return read_integrations(session)
+
+
+@router.put("/integrations/dns")
+def put_dns(body: DnsSave, session: Session = Depends(get_session)) -> IntegrationsRead:
+    return save_dns(session, body, datetime.now(UTC))
+
+
+@router.put("/integrations/unifi")
+def put_unifi(sent: Any = Body(), session: Session = Depends(get_session)) -> IntegrationsRead:
+    body = _with_secret(UnifiSave, sent)
+    with integration_errors():
+        return save_unifi(session, body, datetime.now(UTC))
+
+
+@router.delete("/integrations/{key}")
+def delete_integration(key: Key, session: Session = Depends(get_session)) -> IntegrationsRead:
+    return remove_integration(session, key, datetime.now(UTC))
+
+
+@router.post("/integrations/dns/test", status_code=status.HTTP_202_ACCEPTED)
+def post_dns_test(body: DnsBody, session: Session = Depends(get_session)) -> TestRead:
+    return request_test(session, "dns", body, datetime.now(UTC))
+
+
+@router.post("/integrations/unifi/test", status_code=status.HTTP_202_ACCEPTED)
+def post_unifi_test(sent: Any = Body(), session: Session = Depends(get_session)) -> TestRead:
+    body = _with_secret(UnifiBody, sent)
+    with integration_errors():
+        return request_test(session, "unifi", body, datetime.now(UTC))
+
+
+@router.get("/integrations/tests/{test_id}")
+def get_integration_test(test_id: UUID, session: Session = Depends(get_session)) -> TestRead:
+    with integration_errors():
+        return read_test(session, test_id)
+
+
+@router.post("/dns/mute")
+def post_dns_mute(body: MuteRequest, session: Session = Depends(get_session)) -> DnsCard | None:
+    now = datetime.now(UTC)
+    try:
+        mute_dns(session, body.minutes, now, "web")
+    except DnsOff as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, "The DNS check is off") from error
+    return read_dns_card(session, now)

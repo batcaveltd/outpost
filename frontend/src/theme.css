@@ -205,3 +205,25 @@ main.chatpage .msg { max-width: 80%; }
   main.chatpage .msg { max-width: 96%; }
   .msgs { padding: 12px; }
 }
+
+/* Integrations and the DNS check (PRD-0003). */
+.tone-ok { color: var(--ok); }
+.tone-warn { color: var(--warn); }
+.tone-error { color: var(--error); }
+.tone-muted { color: var(--muted); }
+.integrations { display: flex; flex-direction: column; gap: 12px; }
+.integrations > h2, .integrations > p { margin: 0; }
+.integrations h3 { font-size: 15px; margin: 0; }
+form.integration { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; margin-top: 12px; }
+form.integration > .actions, form.integration > p { grid-column: 1 / -1; margin-bottom: 8px; }
+form.integration button.primary { align-self: auto; }
+.dns h2 { margin: 0; }
+.dns-line { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; }
+button.dns-line { border: none; background: none; padding: 0; font-size: 15px; font-weight: 700; text-align: left; }
+.dns-state { font-size: 14px; font-weight: 400; }
+.dns-detail { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.dns-detail dl { margin: 0; }
+.dns-detail dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-top: 1px solid var(--border); }
+.dns-detail dd { margin: 0; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 640px) { form.integration { grid-template-columns: 1fr; } }

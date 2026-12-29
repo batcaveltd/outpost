@@ -1,0 +1,205 @@
+import { useEffect, useState } from "react";
+import {
+  type DnsConfig,
+  getIntegrations,
+  type Integration,
+  type Integrations,
+  messageOf,
+  type UnifiConfig,
+} from "../api";
+import { shortDate } from "../format";
+import { IntegrationCard } from "./IntegrationCard";
+
+type CardProps<C> = { integration: Integration<C>; onSaved: (all: Integrations) => void };
+
+function Field(props: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  help?: string;
+  type?: "text" | "number" | "password";
+  placeholder?: string;
+}) {
+  return (
+    <div className="field">
+      <label htmlFor={props.id}>{props.label}</label>
+      <input
+        id={props.id}
+        type={props.type ?? "text"}
+        className="mono"
+        value={props.value}
+        placeholder={props.placeholder}
+        autoComplete={props.type === "password" ? "new-password" : "off"}
+        aria-describedby={props.help ? `${props.id}-help` : undefined}
+        onChange={(event) => props.onChange(event.target.value)}
+      />
+      {props.help && (
+        <span className="small muted" id={`${props.id}-help`}>
+          {props.help}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function DnsIntegration({ integration, onSaved }: CardProps<DnsConfig>) {
+  const c = integration.config;
+  const [server, setServer] = useState(c?.server ?? "");
+  const [name, setName] = useState(c?.internet_name ?? "example.com");
+  const [checks, setChecks] = useState(String(c?.failed_checks ?? 3));
+  const [page, setPage] = useState(c?.page_url ?? "");
+  const [backup, setBackup] = useState(c ? (c.backup_server ?? "") : "1.1.1.1");
+
+  return (
+    <IntegrationCard
+      id="dns"
+      title="DNS check"
+      about="Asks your DNS server to look names up with every check, and alerts you when it stops. Works with a Pi-hole, a router or any other DNS server. In Discord, a failure mentions you as a Down alert does."
+      integration={integration}
+      onSaved={onSaved}
+      body={() => ({
+        config: {
+          server: server.trim(),
+          internet_name: name.trim(),
+          failed_checks: /^\d+$/.test(checks.trim()) ? Number(checks) : checks,
+          page_url: page.trim() || null,
+          backup_server: backup.trim() || null,
+        },
+      })}
+    >
+      <Field id="dns-server" label="DNS server" value={server} onChange={setServer} placeholder="192.168.1.2" help="Its IP address." />
+      <Field
+        id="dns-checks"
+        label="Alert after"
+        type="number"
+        value={checks}
+        onChange={setChecks}
+        help="Failed checks in a row."
+      />
+      <Field
+        id="dns-page"
+        label="Link to its own page (optional)"
+        value={page}
+        onChange={setPage}
+        placeholder="http://192.168.1.2/admin"
+      />
+      <Field
+        id="dns-name"
+        label="Internet name to test"
+        value={name}
+        onChange={setName}
+        help="Outpost looks up a new, made-up name under it each time, so the answer cannot be an old one."
+      />
+      <Field
+        id="dns-backup"
+        label="Backup DNS for alerts"
+        value={backup}
+        onChange={setBackup}
+        help="Used only to find ntfy and Discord when your own DNS cannot. Leave it blank to never do that."
+      />
+    </IntegrationCard>
+  );
+}
+
+function UnifiIntegration({ integration, onSaved }: CardProps<UnifiConfig>) {
+  const c = integration.config;
+  const [url, setUrl] = useState(c?.url ?? "");
+  const [username, setUsername] = useState(c?.username ?? "");
+  const [password, setPassword] = useState("");
+  const [site, setSite] = useState(c?.site ?? "default");
+  const [verify, setVerify] = useState(c?.verify_tls ?? true);
+
+  return (
+    <IntegrationCard
+      id="unifi"
+      title="UniFi"
+      about="Shows which WiFi network each device is on, read from a self-hosted UniFi Network controller."
+      integration={integration}
+      onSaved={(all) => {
+        setPassword("");
+        onSaved(all);
+      }}
+      body={() => ({
+        config: { url: url.trim(), username: username.trim(), site: site.trim(), verify_tls: verify },
+        ...(password ? { password } : {}),
+      })}
+    >
+      <Field id="unifi-url" label="Controller address" value={url} onChange={setUrl} placeholder="https://192.168.1.3:8443" />
+      <Field
+        id="unifi-user"
+        label="User name"
+        value={username}
+        onChange={setUsername}
+        help="Use a local account with the read-only role."
+      />
+      <Field
+        id="unifi-password"
+        label="Password"
+        type="password"
+        value={password}
+        onChange={setPassword}
+        help={
+          integration.secretSavedAt !== null
+            ? `Saved ${shortDate(integration.secretSavedAt)}. Leave blank to keep it.`
+            : "Stored on this machine and never shown again."
+        }
+      />
+      <Field id="unifi-site" label="Site" value={site} onChange={setSite} />
+      <div className="field">
+        <label className="toggle">
+          <input type="checkbox" checked={verify} onChange={(event) => setVerify(event.target.checked)} />
+          Verify the controller’s certificate
+        </label>
+        <span className="small muted">
+          Turn off only for a controller on this same machine, whose own certificate is self-signed.
+        </span>
+      </div>
+    </IntegrationCard>
+  );
+}
+
+/** Optional outside sources (PRD-0003 R1). `discord` is the connected channel's name, if any. */
+export function IntegrationsSection({ discord }: { discord: string | null }) {
+  const [all, setAll] = useState<Integrations | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    getIntegrations()
+      .then((read) => live && setAll(read))
+      .catch((cause: unknown) => live && setError(messageOf(cause)));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+
+  return (
+    <section aria-labelledby="s-integrations" className="integrations">
+      <h2 id="s-integrations">Integrations</h2>
+      <p className="muted small">
+        Optional. Each one is off until you turn it on, and Outpost contacts nothing for one that is off.
+      </p>
+      {error !== null ? (
+        <p role="alert">Integrations could not be loaded: {error}</p>
+      ) : all === null ? (
+        <p className="muted" role="status">
+          Loading integrations…
+        </p>
+      ) : (
+        <>
+          <DnsIntegration integration={all.dns} onSaved={setAll} />
+          <UnifiIntegration integration={all.unifi} onSaved={setAll} />
+        </>
+      )}
+      <div className="card title-row">
+        <h3>Discord</h3>
+        <span className="small muted">{discord !== null ? `Connected to # ${discord}` : "Not connected"}</span>
+        <a className="push" href="#s-discord">
+          Set up in its own card
+        </a>
+      </div>
+    </section>
+  );
+}

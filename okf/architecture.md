@@ -106,10 +106,25 @@ that miss the sweep are asked again in a second, short scan before they count as
 ([why](learnings/a-full-sweep-misses-healthy-devices.md)). `fake` (set for the dev
 `monitor` in `compose.yaml`) reads `backend/dev/fake_network.json` on every check.
 
-After a scan the router answered, `backend/app/network/wifi.py` reads the WiFi network of each
-client from a self-hosted UniFi controller, if `UNIFI_URL` is set (`POST /api/login`, then
-`GET /api/s/<site>/stat/sta`). A failed read changes nothing, is logged, and is not tried
-again for 10 minutes. Only the monitor is given the controller's account.
+After a scan the router answered, the monitor reads the integrations that are on (PRD-0003):
+
+- `backend/app/network/integrations.py` holds what they share: a settings model each, one
+  `network_integrations` row each, and saving, status, Test and Remove. Secrets are never
+  returned, and a route whose body holds one checks it itself, because FastAPI's own 422
+  repeats what was sent. Test is written by the api and run by the monitor on its next pass,
+  because with host networking the monitor reaches addresses the api cannot.
+- `wifi.py` reads the WiFi network of each client from a self-hosted UniFi controller
+  (`POST /api/login`, then `GET /api/s/<site>/stat/sta`). A failed read changes nothing, is
+  shown in Settings, and is not tried again for 10 minutes or until the settings change.
+  `UNIFI_*` in the environment is copied into the row until UniFi is saved in Settings.
+- `dns_check.py` asks the owner's DNS server two questions (`dns_query.py`), keeps its state
+  in `network_dns_state`, and sends its alerts through `send_alert`. The internet question is
+  a new name each time ([why](learnings/a-dns-cache-hides-that-the-internet-is-gone.md)).
+
+Each works in its own savepoint, so one that fails leaves the device check recorded. An alert
+about DNS that ntfy never answered is tried again for a day (`retry_unsent`). The monitor and
+`discord` also wrap the process's name lookup (`backup_dns.py`), so ntfy and Discord are found
+through a backup DNS server while the home's own is failing.
 
 `GET network/monitor` gives the header its status: `waiting_for_range`, `checking`, or
 `not_checking` when the heartbeat is older than two check intervals, plus seconds since the
