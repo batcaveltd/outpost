@@ -23,6 +23,7 @@ const FILTER_WORDS: Record<ActivityFilter, string> = {
   changes: "Your changes",
   monitor: "Monitor",
   discord: "Discord",
+  dns: "DNS",
 };
 
 function filterFrom(value: string | null): ActivityFilter {
@@ -41,6 +42,7 @@ export function Activity() {
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [dnsOn, setDnsOn] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
@@ -56,6 +58,7 @@ export function Activity() {
       .then((page) => {
         if (!live) return;
         setData(page);
+        setDnsOn(page.dns);
         setError(null);
       })
       .catch((cause: unknown) => {
@@ -100,7 +103,7 @@ export function Activity() {
       <section className="card" aria-label="Activity">
         <div className="list-tools">
           <div className="chips" role="group" aria-label="Filter activity">
-            {ACTIVITY_FILTERS.map((key) => (
+            {ACTIVITY_FILTERS.filter((key) => key !== "dns" || dnsOn || filter === "dns").map((key) => (
               <button
                 key={key}
                 type="button"

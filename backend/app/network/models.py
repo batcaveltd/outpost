@@ -50,9 +50,27 @@ ACTIVITY_KINDS = (
     "alert_false_alarm",
     # The daily summary was written (PRD-0002 R54), migration 0014.
     "daily_summary",
+    # The DNS check changed state, and its alerts were muted (PRD-0003), migration 0016.
+    "dns_changed",
+    "dns_muted",
 )
 # `test` is Send test (R55), migration 0008; it belongs to no Activity entry.
-ALERT_KINDS = ("down", "up", "new_device", "rejoin", "repeated", "test")
+# `dns_failing` and `dns_working` are about the DNS check, not a device, migration 0016.
+ALERT_KINDS = (
+    "down",
+    "up",
+    "new_device",
+    "rejoin",
+    "repeated",
+    "test",
+    "dns_failing",
+    "dns_working",
+)
+# The two ways the DNS check fails (PRD-0003 R15): the server answers but cannot look up
+# internet names, or it does not answer at all.
+DNS_FAILURES = ("internet_failing", "not_answering")
+DNS_STATES = ("working", *DNS_FAILURES)
+INTEGRATION_KEYS = ("dns", "unifi")
 # `discord`: a button pressed in the Discord channel (PRD-0002 R52), migration 0012.
 ACTIVITY_SOURCES = ("monitor", "web", "chat", "discord")
 
@@ -349,4 +367,126 @@ class Alert(Base):
     # end-of-quiet-hours summary took it.
     held_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     summary_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # While set, a phone notification that could not leave the house is tried again until then
+    # (PRD-0003 R27), migration 0016. Only alerts about DNS are.
+    retry_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Integration(Base):
+    """An optional outside source the owner set up in Settings (PRD-0003 R1 to R10).
+
+    A row whose `config` is null was removed: it only remembers that, so that values in the
+    environment are not taken over again.
+    """
+
+    __tablename__ = "network_integrations"
+    __table_args__ = (
+        CheckConstraint(_in("key", INTEGRATION_KEYS), name="network_integrations_key"),
+        CheckConstraint(
+            "config IS NOT NULL OR (NOT enabled AND secret IS NULL)",
+            name="network_integrations_removed_is_off",
+        ),
+    )
+
+    key: Mapped[str] = mapped_column(String(16), primary_key=True)
+    enabled: Mapped[bool]
+    config: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # The password. Never in a reply or a log (R4).
+    secret: Mapped[str | None] = mapped_column(Text)
+    secret_saved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Taken over from environment variables and not yet saved in Settings (R9).
+    from_environment: Mapped[bool]
+    last_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failing_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class IntegrationTest(Base):
+    """One press of Test (R5). The api writes it and the monitor runs it, because the monitor
+    is what reads integrations and it may reach other addresses than the api can. The secret
+    is cleared as soon as the test has run, and the row goes with the next test."""
+
+    __tablename__ = "network_integration_tests"
+    __table_args__ = (
+        CheckConstraint(_in("key", INTEGRATION_KEYS), name="network_integration_tests_key"),
+        CheckConstraint(
+            "(finished_at IS NULL) = (ok IS NULL) AND (finished_at IS NULL) = (text IS NULL)",
+            name="network_integration_tests_finished",
+        ),
+        CheckConstraint(
+            "finished_at IS NULL OR secret IS NULL", name="network_integration_tests_secret"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    key: Mapped[str] = mapped_column(String(16))
+    config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    secret: Mapped[str | None] = mapped_column(Text)
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ok: Mapped[bool | None]
+    text: Mapped[str | None] = mapped_column(Text)
+
+
+class DnsState(Base):
+    """The one row describing the DNS check: its state and what the last checks found."""
+
+    __tablename__ = "network_dns_state"
+    __table_args__ = (
+        UniqueConstraint("singleton", name="network_dns_state_singleton_key"),
+        CheckConstraint("singleton", name="network_dns_state_singleton_true"),
+        CheckConstraint(
+            f"state IS NULL OR {_in('state', DNS_STATES)}", name="network_dns_state_state"
+        ),
+        CheckConstraint("failed_checks >= 0", name="network_dns_state_failed_checks"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    singleton: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # Null until enough checks have run to say.
+    state: Mapped[str | None] = mapped_column(String(16))
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Each question's last result: how long the answer took, or since when there is none.
+    server_ms: Mapped[int | None] = mapped_column(Integer)
+    server_failing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    internet_ms: Mapped[int | None] = mapped_column(Integer)
+    internet_failing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Failed checks in a row; how the latest failed, how many in a row failed that way, and
+    # when the first of those was.
+    failed_checks: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    failing_kind_checks: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    failing_kind: Mapped[str | None] = mapped_column(String(16))
+    failing_kind_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DnsPeriod(Base):
+    """A stretch of time DNS was failing in one way. `failing_from` is when DNS stopped working:
+    it is earlier than `started_at` when the way it fails changed."""
+
+    __tablename__ = "network_dns_periods"
+    __table_args__ = (
+        CheckConstraint(_in("state", DNS_FAILURES), name="network_dns_periods_state"),
+        CheckConstraint(
+            "started_at >= failing_from AND (ended_at IS NULL OR ended_at >= started_at)",
+            name="network_dns_periods_order",
+        ),
+        Index(
+            "network_dns_periods_one_open",
+            text("(ended_at IS NULL)"),
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    state: Mapped[str] = mapped_column(String(16))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    failing_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

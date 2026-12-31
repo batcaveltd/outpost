@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.discord.render import Actions, Button
+from app.network.dns_state import dns_state
 from app.network.models import Activity, Alert, Device
 from app.network.undo import UndoState, undo_states
 from app.network.words import clock_on
@@ -89,7 +90,7 @@ def change_words(entry: Activity, now: datetime) -> str:
         return f"Kept as {after.get('name')}, {watched}"
     if entry.kind == "device_not_recognized":
         return "Marked Not recognized"
-    if entry.kind == "device_muted":
+    if entry.kind in ("device_muted", "dns_muted"):
         until = after.get("muted_until")
         if isinstance(until, str):
             return f"Muted until {clock_on(datetime.fromisoformat(until), now)}"
@@ -172,3 +173,36 @@ def alert_actions(
         ):
             lines.append(state.reason)
     return Actions(buttons=buttons, lines=lines, title=title)
+
+
+def dns_actions(
+    session: Session, alert: Alert, account: str | None, now: datetime, *, over: bool = False
+) -> Actions:
+    """The buttons and lines of an alert about the DNS check (PRD-0003 R26): those of a Down
+    alert. The alert that it works again has none, as an Up alert has none."""
+    if alert.kind == "dns_working":
+        return Actions()
+    handled = latest_discord_changes(session, [alert.id]).get(alert.id)
+    by = f" by {account}" if account else ""
+    buttons: list[Button] = []
+    lines: list[str] = []
+    until = dns_state(session).muted_until
+    muted = until is not None and until > now
+    from_here = handled is not None and handled.kind == "dns_muted" and muted
+    if not over:
+        if muted and until is not None:
+            buttons.append(Button("Unmute", custom_id("unmute", alert.id)))
+            lines.append(
+                f"Muted until {clock_on(until, now)}{by if from_here else ''}. No message will be "
+                "posted when DNS works again. This message will still update."
+            )
+        else:
+            buttons.append(Button("Mute 1 hour", custom_id("mute", alert.id)))
+    if alert.false_alarm_at is None:
+        buttons.append(Button("False alarm", custom_id("false_alarm", alert.id)))
+    if handled is not None and not from_here:
+        lines.append(
+            f"{change_words(handled, now)}. Changed{by} from Discord at "
+            f"{clock_on(handled.at, now)}."
+        )
+    return Actions(buttons=buttons, lines=lines)

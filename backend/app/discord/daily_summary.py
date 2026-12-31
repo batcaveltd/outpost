@@ -31,6 +31,7 @@ from app.chat.models import ChatMessage
 from app.config import get_settings
 from app.discord.models import DailySummary, DiscordMessage
 from app.discord.outbox import connected, open_period
+from app.network.dns_state import STATE_TITLES, failures_in
 from app.network.models import Activity, Address, Device, NoDataPeriod, StatePeriod
 from app.network.settings import read_settings
 from app.network.uptime import merge
@@ -188,7 +189,19 @@ def build(session: Session, day: date, now: datetime) -> Built:
     else:
         monitor_field = "Ran all day. No gaps."
 
-    if not outage_lines and not joined and not gaps:
+    # DNS failures (PRD-0003 R29). Nothing is said about DNS on a day without one.
+    dns_lines = []
+    for failure in failures_in(session, start, end):
+        what = STATE_TITLES[failure.state]
+        if failure.ended_at is None:
+            dns_lines.append(f"{what}, from {_at(failure.started_at, day)}, still failing")
+        else:
+            dns_lines.append(
+                f"{what}, {_at(failure.started_at, day)} to {_at(failure.ended_at, day)}, "
+                f"{length(failure.ended_at - failure.started_at)}"
+            )
+
+    if not outage_lines and not joined and not gaps and not dns_lines:
         body = f"{up_sentence} No outages, no new devices, no gaps."
         quiet_title = f"{title}: all quiet."
         text = f"{quiet_title} {body}"
@@ -203,6 +216,8 @@ def build(session: Session, day: date, now: datetime) -> Built:
         sentences.append(f"{_plural(len(outage_lines), 'outage')}: {'; '.join(outage_lines)}.")
     else:
         sentences.append("No outages.")
+    if dns_lines:
+        sentences.append(f"{'; '.join(dns_lines)}.")
     if joined:
         sentences.append(f"{_plural(len(joined), 'new device')}: {'; '.join(joined_parts)}.")
     if waiting_sentence:
@@ -215,6 +230,7 @@ def build(session: Session, day: date, now: datetime) -> Built:
         fields=(
             ("Watched devices", up_field),
             ("Outages", outages_field),
+            *((("DNS", "\n".join(dns_lines)),) if dns_lines else ()),
             ("New devices", joined_field),
             ("Waiting for review", waiting_field),
             ("Monitor", monitor_field),

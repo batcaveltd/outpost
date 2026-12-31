@@ -7,6 +7,10 @@ period (R20). Once a day it deletes history older than the retention setting (R6
 summary of alerts held for quiet hours is posted by the first check after they end (R54).
 Once the daily summary's time has passed it writes the summary of the day before
 (`app.discord.daily_summary`, PRD-0002 R42).
+
+It is also what reads the integrations set up in Settings (PRD-0003): UniFi and the DNS check
+after each device check, and a Test within a few seconds of it being asked for. Each runs
+with a short time limit in its own savepoint, so one that fails leaves the check as it was.
 The compose health check reads a heartbeat file with `--healthcheck`.
 """
 
@@ -26,13 +30,23 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import engine
 from app.discord.daily_summary import write_due_summary
+from app.network import backup_dns
 from app.network.checks import (
     close_no_data,
     monitor_state,
     record_closed_no_data,
     run_check,
 )
+from app.network.dns_check import Probe, run_dns_check
+from app.network.dns_query import probe
+from app.network.integrations import (
+    UnifiSource,
+    note_result,
+    run_tests,
+    take_over_environment,
+)
 from app.network.models import Address, NoDataPeriod
+from app.network.notifier import Notifier
 from app.network.retention import run_retention_if_due
 from app.network.scanner import (
     ArpScanner,
@@ -42,7 +56,7 @@ from app.network.scanner import (
     read_host_network,
 )
 from app.network.settings import read_settings
-from app.network.wifi import WifiSource, build_wifi_source, record_wifi
+from app.network.wifi import WifiSource, record_wifi
 
 log = logging.getLogger("app.network.monitor")
 
@@ -106,8 +120,22 @@ def recently_seen(session: Session, now: datetime) -> dict[str, IPv4Address]:
     return {row.hardware_address: IPv4Address(row.ip_address) for row in rows}
 
 
+def _apart(session: Session, what: str, work: Callable[[], object]) -> None:
+    """Do an integration's work in its own savepoint: if it fails, the check stands (R7)."""
+    try:
+        with session.begin_nested():
+            work()
+    except Exception:
+        log.exception("%s not recorded", what)
+
+
 def tick(
-    session: Session, scanner: Scanner, clock: Clock, wifi: WifiSource | None = None
+    session: Session,
+    scanner: Scanner,
+    clock: Clock,
+    wifi: WifiSource | None = None,
+    probe: Probe | None = None,
+    notifier: Notifier | None = None,
 ) -> TickResult:
     """One pass of the loop. Scans only when the range is confirmed and a check is due."""
     now = clock()
@@ -124,9 +152,17 @@ def tick(
     scan = scanner.scan(IPv4Network(settings.network_range), recently_seen(session, now))
     networks = wifi.read() if wifi is not None and scan.gateway_answered else None
     finished = clock()
-    run_check(session, scan, finished, started_at=now)
-    if networks is not None:
-        record_wifi(session, scan, networks, finished)
+    run_check(session, scan, finished, started_at=now, notifier=notifier)
+    if wifi is not None and scan.gateway_answered:
+
+        def record() -> None:
+            if networks is not None:
+                record_wifi(session, scan, networks, finished)
+            note_result(session, "unifi", wifi.problem, finished)
+
+        _apart(session, "WiFi networks", record)
+    if probe is not None and scan.gateway_answered:
+        _apart(session, "DNS check", lambda: run_dns_check(session, probe, clock, notifier))
     return "checked"
 
 
@@ -154,13 +190,15 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     host = find_host_network()
     scanner = build_scanner(host)
-    wifi = build_wifi_source(get_settings())
+    unifi = UnifiSource()
+    backup_dns.install()
     # The api applies migrations on start; until it has, the tables may not exist yet.
     while True:
         heartbeat.touch()
         try:
             with Session(engine()) as session, session.begin():
                 startup(session, utc_now(), host)
+                take_over_environment(session, get_settings(), utc_now())
             break
         except SQLAlchemyError as error:
             log.warning("database not ready: %s", type(error).__name__)
@@ -171,7 +209,15 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
         heartbeat.touch()
         try:
             with Session(engine()) as session, session.begin():
-                result = tick(session, scanner, utc_now, wifi)
+                run_tests(session, utc_now())
+            with Session(engine()) as session, session.begin():
+                wifi: WifiSource | None = None
+                try:
+                    backup_dns.refresh(session)
+                    wifi = unifi.current(session)
+                except ValueError:
+                    log.exception("integration settings not used")
+                result = tick(session, scanner, utc_now, wifi, probe)
             if result == "waiting" and last != "waiting":
                 log.info("waiting for the network range to be confirmed")
             if result == "checked" and last != "checked":

@@ -1,8 +1,9 @@
 """Which WiFi network (SSID) each device is on, read from the home's UniFi controller.
 
-ARP cannot see this. When `UNIFI_URL` is set, the monitor signs in to the self-hosted
-controller with a local, read-only account and reads its list of connected clients after
-each scan. Without it, nothing here runs and no WiFi network is shown.
+ARP cannot see this. When UniFi is on in Settings (`app.network.integrations`), the monitor
+signs in to the self-hosted controller with a local, read-only account and reads its list of
+connected clients after each scan. Without it, nothing here runs and no WiFi network is
+shown.
 
 The controller only adds detail: a failed read is logged and leaves the check, the states
 and the last known WiFi networks as they were.
@@ -19,7 +20,6 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import Settings
 from app.network.checks import monitor_state
 from app.network.models import Address
 from app.network.scanner import ScanResult, normalize_mac
@@ -38,6 +38,9 @@ class WifiError(Exception):
 
 
 class WifiSource(Protocol):
+    # Why the last read failed, in words for Settings; null when it worked.
+    problem: str | None
+
     def read(self) -> Mapping[str, str] | None:
         """The SSID of each connected WiFi client by hardware address; None if not known."""
         ...
@@ -80,6 +83,7 @@ class UnifiWifi:
         self.monotonic = monotonic
         self.signed_in = False
         self.retry_at: float | None = None
+        self.problem: str | None = None
 
     def read(self) -> dict[str, str] | None:
         if self.retry_at is not None and self.monotonic() < self.retry_at:
@@ -96,10 +100,12 @@ class UnifiWifi:
             )
             self.signed_in = False
             self.retry_at = self.monotonic() + RETRY_SECONDS
+            self.problem = _plain(error)
             return None
         if self.retry_at is not None:
             log.info("WiFi networks read again")
             self.retry_at = None
+        self.problem = None
         return found
 
     def _clients(self) -> dict[str, str]:
@@ -126,23 +132,24 @@ class UnifiWifi:
         self.signed_in = True
 
 
-def build_wifi_source(settings: Settings) -> WifiSource | None:
-    if not settings.unifi_url:
-        return None
-    if not settings.unifi_username or not settings.unifi_password.get_secret_value():
-        log.warning("UNIFI_URL also needs UNIFI_USERNAME and UNIFI_PASSWORD; WiFi is not read")
-        return None
-    client = httpx.Client(
-        base_url=settings.unifi_url,
-        verify=settings.unifi_verify_tls,
-        timeout=TIMEOUT_SECONDS,
-    )
-    return UnifiWifi(
-        client,
-        settings.unifi_username,
-        settings.unifi_password.get_secret_value(),
-        settings.unifi_site,
-    )
+def _plain(error: Exception) -> str:
+    """Why a read failed, for the owner. An error's own text may name what is private."""
+    if isinstance(error, WifiError):
+        return str(error)
+    if isinstance(error, httpx.ConnectError) and "CERTIFICATE" in str(error).upper():
+        return "the controller's certificate could not be verified"
+    if isinstance(error, httpx.TimeoutException):
+        return "the controller took too long to answer"
+    if isinstance(error, httpx.HTTPError):
+        return "the controller could not be reached"
+    return "the controller's answer could not be read"
+
+
+def connect_unifi(
+    url: str, username: str, password: str, site: str = "default", verify_tls: bool = True
+) -> UnifiWifi:
+    client = httpx.Client(base_url=url, verify=verify_tls, timeout=TIMEOUT_SECONDS)
+    return UnifiWifi(client, username, password, site)
 
 
 def record_wifi(

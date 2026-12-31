@@ -16,6 +16,10 @@ class NotifierError(Exception):
     """The channel did not accept the notification."""
 
 
+class NotifierUnreachable(NotifierError):
+    """The channel gave no answer at all, so trying again later may work."""
+
+
 class Notifier(Protocol):
     def post(self, topic_url: str, title: str, message: str) -> None:
         """Deliver one notification, or raise `NotifierError`."""
@@ -35,7 +39,7 @@ class NtfyNotifier:
                 headers={"Title": _header(title), "Tags": "outpost"},
             )
         except httpx.HTTPError as error:
-            raise NotifierError(
+            raise NotifierUnreachable(
                 f"The notification channel could not be reached: {error}"
             ) from error
         if response.is_error:

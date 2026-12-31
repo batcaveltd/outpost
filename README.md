@@ -216,6 +216,16 @@ These are changed in the browser, not in `infra/.env`.
 | Chat is on | On | |
 | Keep history for | 12 months | 1 to 120 |
 
+### Integrations
+
+Settings also has optional integrations. Each is off until you turn it on, and Outpost contacts
+nothing for one that is off. **Test** tries the values before you save them.
+
+| Integration | What it does |
+| --- | --- |
+| DNS check | Asks your DNS server (a Pi-hole, a router or any other) to look names up with every check. Overview shows the result, and you get an alert when it stops working. |
+| UniFi | Shows which WiFi network each device is on, read from a self-hosted UniFi Network controller. |
+
 ## Privacy and security
 
 - **Home network only.** Requests from addresses outside `HOME_NETWORK` are refused, apart
@@ -226,6 +236,11 @@ These are changed in the browser, not in `infra/.env`.
 - **Phone alerts leave your network.** Their text, which can include device names and
   addresses, goes through the ntfy server you choose. To avoid that, leave the topic URL
   empty; alerts still appear in chat.
+- **The DNS check looks up a made-up name** under `example.com` about once a minute, through
+  your own DNS server. If your DNS fails, Outpost finds ntfy and Discord through a backup DNS
+  server, `1.1.1.1`, so the alert can still reach you. You can change or blank it in Settings.
+- **Passwords for integrations** are stored in Outpost's database, so they are also in its
+  backups. The site never shows them again.
 - **Scans use ARP**, the protocol devices already use to find each other. Outpost also asks
   your router for device names.
 

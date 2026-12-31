@@ -1,3 +1,4 @@
+import { type Dns, parseDns } from "./integrations";
 import { request } from "./client";
 import { type Json, bool, list, num, numOrNull, oneOf, rec, str, strOrNull } from "./parse";
 
@@ -63,6 +64,8 @@ export type Overview = {
   notRecognized: number;
   notRecognizedToday: number;
   downNow: DownDevice[];
+  /** Null while the DNS check is off (PRD-0003 R2). */
+  dns: Dns | null;
 };
 
 export type UptimeWindow = {
@@ -198,6 +201,7 @@ export function parseOverview(body: unknown): Overview {
       outages7d: num(d, "outages_7d"),
       uptime7d: numOrNull(d, "uptime_7d"),
     })),
+    dns: parseDns(o.dns),
   };
 }
 

@@ -15,6 +15,13 @@ export function ActivityWhat({ entry }: { entry: ActivityEntry }) {
   if (entry.kind === "device_new") return <StateBadge state="new" />;
   if (entry.kind === "device_rejoined") return <StateBadge state="not_recognized" />;
   if (entry.kind === "state_changed" && isState(entry.state)) return <StateBadge state={entry.state} />;
+  if (entry.kind === "dns_changed") {
+    return entry.state === "working" ? (
+      <span className="badge up">DNS works</span>
+    ) : (
+      <span className="badge down">DNS failing</span>
+    );
+  }
   if (entry.kind === "no_data") return <span className="badge no_data">No data</span>;
   if (entry.kind === "ip_changed") return <span className="tag plain">IP changed</span>;
   if (entry.kind === "daily_summary") return <span className="tag plain">Daily summary</span>;

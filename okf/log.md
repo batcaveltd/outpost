@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-12-29
+* **PRD-0003**: Added integrations, the DNS check and the backup name lookup to [architecture](architecture.md) and migration `0016` to [data model](data-model.md). Added the learning [A DNS cache hides that the internet is gone](learnings/a-dns-cache-hides-that-the-internet-is-gone.md).
+
 ## 2026-12-27
 * Added WiFi networks from the UniFi controller to [architecture](architecture.md) and migration `0015` to [data model](data-model.md).
 * **WO-0012**: Added the daily summary, the `discord` Activity filter and the four Discord figures to [architecture](architecture.md); migration `0014` (`network_daily_summaries`, the `daily_summary` kinds), the summary settings keys and Discord retention to [data model](data-model.md); the summary check to [Connecting Discord](playbooks/connecting-discord.md).

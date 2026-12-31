@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { type Overview as OverviewData, getOverview, messageOf } from "../api";
 import { DeviceTable } from "../components/DeviceTable";
+import { DnsCard } from "../components/DnsCard";
 import { DownNowItem } from "../components/DownNowItem";
 import { OverviewTiles } from "../components/OverviewTiles";
 import { plural } from "../format";
@@ -42,6 +43,7 @@ export function Overview() {
       ) : (
         <>
           <OverviewTiles data={data} />
+          {data.dns !== null && <DnsCard dns={data.dns} onChanged={load} />}
           <div className="row">
             <section className={`card${data.downNow.length > 0 ? " alarm" : ""}`} aria-label="Down now">
               <h2>Down now</h2>
