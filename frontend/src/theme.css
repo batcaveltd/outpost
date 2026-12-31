@@ -30,7 +30,7 @@ main.gate .logo { margin-bottom: 12px; }
 .module { border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font-size: 13px; color: var(--muted); }
 .module b { color: var(--text); font-weight: 600; }
 nav.main { display: flex; gap: 4px; }
-nav.main a { color: var(--muted); padding: 6px 10px; border-radius: 6px; }
+nav.main a { color: var(--muted); padding: 6px 10px; border-radius: 6px; white-space: nowrap; }
 nav.main a.on { color: var(--text); background: var(--tint); font-weight: 600; }
 .header-end { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .monitor { font-size: 12.5px; color: var(--muted); }
@@ -195,6 +195,7 @@ main.chatpage .msg { max-width: 80%; }
 
 @media (max-width: 700px) {
   header.top { padding: 10px 14px; gap: 10px; flex-wrap: wrap; }
+  nav.main { flex-wrap: wrap; }
   .row { flex-direction: column; }
   .tiles, .tiles.five { grid-template-columns: repeat(2, 1fr); }
   .uptime { grid-template-columns: 1fr; }
@@ -239,3 +240,15 @@ button.dns-line { border: none; background: none; padding: 0; font-size: 15px; f
   padding: 6px 10px; background: var(--bg); min-height: 33px;
 }
 .import-changes { max-height: 260px; overflow: auto; margin: 0; }
+
+/* The Pi-hole page (PRD-0005). */
+main.pihole > * + * { margin-top: 16px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair.three { grid-template-columns: repeat(3, 1fr); align-items: start; }
+.pair > * { min-width: 0; margin: 0; }
+.pair td { overflow-wrap: anywhere; }
+.chart svg { display: block; width: 100%; height: 160px; }
+.chart polyline { stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.chart .axis { stroke: var(--border); }
+.chart .times { display: flex; justify-content: space-between; }
+@media (max-width: 800px) { .pair, .pair.three { grid-template-columns: 1fr; } }

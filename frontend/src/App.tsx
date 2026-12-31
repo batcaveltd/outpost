@@ -9,6 +9,7 @@ import { ConfirmRange } from "./pages/ConfirmRange";
 import { Device } from "./pages/Device";
 import { Devices } from "./pages/Devices";
 import { Overview } from "./pages/Overview";
+import { Pihole } from "./pages/Pihole";
 import { Review } from "./pages/Review";
 import { SetPassword } from "./pages/SetPassword";
 import { Settings } from "./pages/Settings";
@@ -81,6 +82,7 @@ export function App() {
         />
         <Route path="/chat" element={<ChatPage />} />
         <Route path="/activity" element={<Activity />} />
+        <Route path="/pihole" element={<Pihole />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/range" element={<ConfirmRange onConfirmed={() => setMonitorRefresh((n) => n + 1)} />} />
         <Route

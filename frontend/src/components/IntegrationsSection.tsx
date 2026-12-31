@@ -3,8 +3,10 @@ import {
   type DnsConfig,
   getIntegrations,
   type Integration,
+  INTEGRATIONS_CHANGED,
   type Integrations,
   messageOf,
+  type PiholeConfig,
   type UnifiConfig,
 } from "../api";
 import { shortDate } from "../format";
@@ -159,6 +161,51 @@ function UnifiIntegration({ integration, onSaved }: CardProps<UnifiConfig>) {
   );
 }
 
+function PiholeIntegration({ integration, onSaved }: CardProps<PiholeConfig>) {
+  const c = integration.config;
+  const [url, setUrl] = useState(c?.url ?? "");
+  const [password, setPassword] = useState("");
+  const [verify, setVerify] = useState(c?.verify_tls ?? true);
+
+  return (
+    <IntegrationCard
+      id="pihole"
+      title="Pi-hole"
+      about="Adds a Pi-hole page with the last 24 hours of lookups, read from Pi-hole 6 once a minute. Nothing on Pi-hole is changed."
+      integration={integration}
+      onSaved={(all) => {
+        setPassword("");
+        onSaved(all);
+      }}
+      body={() => ({
+        config: { url: url.trim(), verify_tls: verify },
+        ...(password ? { password } : {}),
+      })}
+    >
+      <Field id="pihole-url" label="Pi-hole address" value={url} onChange={setUrl} placeholder="http://192.168.1.2" />
+      <Field
+        id="pihole-password"
+        label="App password"
+        type="password"
+        value={password}
+        onChange={setPassword}
+        help={
+          integration.secretSavedAt !== null
+            ? `Saved ${shortDate(integration.secretSavedAt)}. Leave blank to keep it.`
+            : "Make one in Pi-hole under Settings > Web interface / API. Stored on this machine and never shown again."
+        }
+      />
+      <div className="field">
+        <label className="toggle">
+          <input type="checkbox" checked={verify} onChange={(event) => setVerify(event.target.checked)} />
+          Verify Pi-hole’s certificate
+        </label>
+        <span className="small muted">Applies to an https address only.</span>
+      </div>
+    </IntegrationCard>
+  );
+}
+
 /** Optional outside sources (PRD-0003 R1). `discord` is the connected channel's name, if any. */
 export function IntegrationsSection({ discord }: { discord: string | null }) {
   const [all, setAll] = useState<Integrations | null>(null);
@@ -175,6 +222,11 @@ export function IntegrationsSection({ discord }: { discord: string | null }) {
   }, []);
 
 
+  const saved = (next: Integrations) => {
+    setAll(next);
+    window.dispatchEvent(new Event(INTEGRATIONS_CHANGED));
+  };
+
   return (
     <section aria-labelledby="s-integrations" className="integrations">
       <h2 id="s-integrations">Integrations</h2>
@@ -189,8 +241,9 @@ export function IntegrationsSection({ discord }: { discord: string | null }) {
         </p>
       ) : (
         <>
-          <DnsIntegration integration={all.dns} onSaved={setAll} />
-          <UnifiIntegration integration={all.unifi} onSaved={setAll} />
+          <DnsIntegration integration={all.dns} onSaved={saved} />
+          <UnifiIntegration integration={all.unifi} onSaved={saved} />
+          <PiholeIntegration integration={all.pihole} onSaved={saved} />
         </>
       )}
       <div className="card title-row">
