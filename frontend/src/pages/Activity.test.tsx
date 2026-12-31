@@ -89,6 +89,7 @@ const DEVICES = {
       review_state: "kept",
       watched: true,
       down_after_minutes: null,
+      type_id: null,
       ip_address: "192.168.1.42",
       hardware_address: "00:80:77:42:42:42",
       maker: "Brother",
@@ -100,7 +101,7 @@ const DEVICES = {
       uptime_7d: 99,
     },
   ],
-  wifi_read_at: null,
+  wifi_read_at: null, types: [], typed: false,
   counts: { all: 1, watched: 1, down: 1, away: 0, new: 0, not_recognized: 0 },
 };
 

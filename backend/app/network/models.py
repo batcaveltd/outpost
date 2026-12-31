@@ -105,6 +105,19 @@ class MonitorState(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class DeviceType(Base):
+    """A type the owner can give a device (PRD-0004). Migration `0017`. A device without one
+    shows as Other, which is not a row here."""
+
+    __tablename__ = "network_device_types"
+    __table_args__ = (Index("network_device_types_name_key", text("lower(name)"), unique=True),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(40))
+    position: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Device(Base):
     """One thing on the network. Identified by its addresses' hardware addresses, never an IP."""
 
@@ -122,6 +135,13 @@ class Device(Base):
     # Chris's name and notes. The monitor never writes either (R37).
     name: Mapped[str | None] = mapped_column(String(120))
     notes: Mapped[str | None] = mapped_column(Text)
+    # Null shows as Other (PRD-0004), migration 0017.
+    type_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "network_device_types.id", ondelete="SET NULL", name="network_devices_type_id_fkey"
+        ),
+        index=True,
+    )
     review_state: Mapped[str] = mapped_column(String(16))
     watched: Mapped[bool]
     # Null means the `down_after_minutes` setting applies.
