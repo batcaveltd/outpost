@@ -25,6 +25,8 @@ export type PiholeFigures = {
 export type Pihole = {
   enabled: boolean;
   adminUrl: string | null;
+  /** Whether there is a Device Health page to go to (PRD-0006 R3). */
+  deviceHealth: boolean;
   readAt: string | null;
   failingSince: string | null;
   note: string | null;
@@ -69,6 +71,7 @@ export function parsePihole(body: unknown): Pihole {
   return {
     enabled: bool(o, "enabled"),
     adminUrl: strOrNull(o, "admin_url"),
+    deviceHealth: bool(o, "device_health"),
     readAt: strOrNull(o, "read_at"),
     failingSince: strOrNull(o, "failing_since"),
     note: strOrNull(o, "note"),

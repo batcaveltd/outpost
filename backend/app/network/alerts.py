@@ -296,7 +296,7 @@ def send_quiet_hours_summary(
 
 def _about_dns(session: Session, alert: Alert) -> bool:
     entry = session.get(Activity, alert.activity_id) if alert.activity_id else None
-    return entry is not None and entry.kind == "dns_changed"
+    return entry is not None and entry.kind in ("dns_changed", "health_changed")
 
 
 class Destination(BaseModel):

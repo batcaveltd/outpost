@@ -39,6 +39,7 @@ from app.network.checks import (
 )
 from app.network.dns_check import Probe, run_dns_check
 from app.network.dns_query import probe
+from app.network.health import read_health_if_due
 from app.network.integrations import (
     PiholeSource,
     UnifiSource,
@@ -220,6 +221,11 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
             except Exception as error:
                 # The type only: the text could name what was looked up.
                 log.warning("Pi-hole figures not recorded: %s", type(error).__name__)
+            try:
+                with Session(engine()) as session, session.begin():
+                    read_health_if_due(session, utc_now)
+            except Exception as error:
+                log.warning("Device Health not recorded: %s", type(error).__name__)
             with Session(engine()) as session, session.begin():
                 wifi: WifiSource | None = None
                 try:

@@ -6,6 +6,7 @@ export * from "./devices";
 export * from "./deviceTypes";
 export * from "./discord";
 export * from "./integrations";
+export * from "./health";
 export * from "./pihole";
 export * from "./measures";
 export * from "./monitor";
