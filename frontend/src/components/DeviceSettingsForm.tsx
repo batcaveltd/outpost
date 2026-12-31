@@ -10,6 +10,7 @@ export function DeviceSettingsForm({ device, onSaved, onUnmute }: Props) {
   const [notes, setNotes] = useState(device.notes ?? "");
   const [watched, setWatched] = useState(device.watched);
   const [downAfter, setDownAfter] = useState(device.downAfterMinutes?.toString() ?? "");
+  const [typeId, setTypeId] = useState(device.typeId ?? "");
   const [saving, setSaving] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -21,6 +22,7 @@ export function DeviceSettingsForm({ device, onSaved, onUnmute }: Props) {
     const nextNotes = notes.trim() === "" ? null : notes.trim();
     if (nextNotes !== device.notes) update.notes = nextNotes;
     if (watched !== device.watched) update.watched = watched;
+    if ((typeId || null) !== device.typeId) update.typeId = typeId || null;
     const text = downAfter.trim();
     const minutes = text === "" ? null : Number(text);
     if (minutes !== null && !Number.isInteger(minutes)) return "Down after must be a whole number of minutes.";
@@ -57,6 +59,17 @@ export function DeviceSettingsForm({ device, onSaved, onUnmute }: Props) {
             <label htmlFor="device-name">Name</label>
             <input id="device-name" type="text" value={name} onChange={(e) => setName(e.target.value)} />
             <span className="muted small">Your name is kept even if the device starts reporting a different one.</span>
+          </div>
+          <div className="field">
+            <label htmlFor="device-type">Type</label>
+            <select id="device-type" value={typeId} onChange={(e) => setTypeId(e.target.value)}>
+              {device.types.map((type) => (
+                <option key={type.id} value={type.id}>
+                  {type.name}
+                </option>
+              ))}
+              <option value="">Other</option>
+            </select>
           </div>
           <div className="field">
             <label htmlFor="device-notes">Notes</label>
