@@ -31,7 +31,14 @@ export function Pihole() {
 
   return (
     <main className="pihole">
-      <h1>Pi-hole</h1>
+      <div className="title-row">
+        <h1>Pi-hole</h1>
+        {read?.adminUrl != null && (
+          <a className="button push" href={read.adminUrl} target="_blank" rel="noreferrer">
+            Open Pi-hole admin
+          </a>
+        )}
+      </div>
       {error !== null && <p role="alert">The figures could not be loaded: {error}</p>}
       {read === null ? (
         error === null && (

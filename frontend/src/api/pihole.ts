@@ -24,6 +24,7 @@ export type PiholeFigures = {
 
 export type Pihole = {
   enabled: boolean;
+  adminUrl: string | null;
   readAt: string | null;
   failingSince: string | null;
   note: string | null;
@@ -67,6 +68,7 @@ export function parsePihole(body: unknown): Pihole {
   const o = rec(body, "pihole");
   return {
     enabled: bool(o, "enabled"),
+    adminUrl: strOrNull(o, "admin_url"),
     readAt: strOrNull(o, "read_at"),
     failingSince: strOrNull(o, "failing_since"),
     note: strOrNull(o, "note"),
