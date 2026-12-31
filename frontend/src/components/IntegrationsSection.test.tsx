@@ -43,10 +43,10 @@ function stub(answer: (call: Call) => [number, unknown], first: object = { dns: 
   const calls: Call[] = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const call = { method: init?.method ?? "GET", url, body: init?.body ? JSON.parse(String(init.body)) : undefined };
-    if (call.method === "GET" && url === BASE) return new Response(JSON.stringify({ pihole: OFF, ...first }));
+    if (call.method === "GET" && url === BASE) return new Response(JSON.stringify({ pihole: OFF, influxdb: OFF, ...first }));
     calls.push(call);
     const [status, body] = answer(call);
-    return new Response(JSON.stringify(status === 200 && "dns" in (body as object) ? { pihole: OFF, ...(body as object) } : body), { status });
+    return new Response(JSON.stringify(status === 200 && "dns" in (body as object) ? { pihole: OFF, influxdb: OFF, ...(body as object) } : body), { status });
   });
   return calls;
 }
@@ -172,7 +172,7 @@ it("saves Pi-hole with its app password, which is not kept on screen", async () 
     secret_saved_at: "2026-12-31T12:00:00Z",
     config: { url: "http://192.168.1.2", verify_tls: true },
   };
-  const calls = stub(() => [200, { dns: OFF, unifi: OFF, pihole: saved }]);
+  const calls = stub(() => [200, { dns: OFF, unifi: OFF, pihole: saved, influxdb: OFF }]);
   const pihole = await card("Pi-hole");
   fireEvent.click(pihole.getByRole("switch"));
   fireEvent.change(pihole.getByLabelText("Pi-hole address"), { target: { value: "http://192.168.1.2" } });

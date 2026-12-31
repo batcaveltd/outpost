@@ -1,6 +1,7 @@
 # Update Log
 
 ## 2026-12-31
+* **PRD-0006**: Added the InfluxDB reader and the Device Health page to [architecture](architecture.md) and migration `0019` to [data model](data-model.md).
 * **PRD-0005**: Added the Pi-hole reader and page to [architecture](architecture.md) and migration `0018` to [data model](data-model.md).
 
 ## 2026-12-29

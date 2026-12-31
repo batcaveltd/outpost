@@ -17,6 +17,16 @@ export type UnifiConfig = { url: string; username: string; site: string; verify_
 
 export type PiholeConfig = { url: string; verify_tls: boolean };
 
+export type InfluxConfig = {
+  url: string;
+  org: string;
+  bucket: string;
+  host: string;
+  interface: string;
+  alert_minutes: number;
+  verify_tls: boolean;
+};
+
 export type Integration<C> = {
   enabled: boolean;
   /** Null until it is set up, and after Remove. */
@@ -34,6 +44,7 @@ export type Integrations = {
   dns: Integration<DnsConfig>;
   unifi: Integration<UnifiConfig>;
   pihole: Integration<PiholeConfig>;
+  influxdb: Integration<InfluxConfig>;
 };
 export type IntegrationTest = { id: string; finished: boolean; ok: boolean | null; text: string | null };
 
@@ -68,6 +79,15 @@ export function parseIntegrations(body: unknown): Integrations {
       verify_tls: bool(c, "verify_tls"),
     })),
     pihole: parseIntegration(o.pihole, (c) => ({ url: str(c, "url"), verify_tls: bool(c, "verify_tls") })),
+    influxdb: parseIntegration(o.influxdb, (c) => ({
+      url: str(c, "url"),
+      org: str(c, "org"),
+      bucket: str(c, "bucket"),
+      host: str(c, "host"),
+      interface: str(c, "interface"),
+      alert_minutes: num(c, "alert_minutes"),
+      verify_tls: bool(c, "verify_tls"),
+    })),
   };
 }
 

@@ -30,13 +30,21 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.network.dns_query import probe
 from app.network.dns_state import STATE_TITLES, dns_state, open_failure
-from app.network.models import Address, Integration, IntegrationTest, MonitorState, PiholeState
+from app.network.influx import Influx, InfluxError
+from app.network.models import (
+    Address,
+    HealthState,
+    Integration,
+    IntegrationTest,
+    MonitorState,
+    PiholeState,
+)
 from app.network.pihole import Pihole, PiholeError
 from app.network.wifi import UnifiWifi, connect_unifi
 
 log = logging.getLogger(__name__)
 
-type Key = Literal["dns", "unifi", "pihole"]
+type Key = Literal["dns", "unifi", "pihole", "influxdb"]
 type Status = Literal["off", "waiting", "working", "failing"]
 
 SECRET_MAX = 200
@@ -152,6 +160,33 @@ class PiholeConfig(BaseModel):
         return _web_address(value, "an address").removesuffix("/admin")
 
 
+class InfluxConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str
+    org: str = Field(min_length=1, max_length=100)
+    bucket: str = Field(min_length=1, max_length=100)
+    # The `host` tag Telegraf puts on the machine's readings.
+    host: str = Field(min_length=1, max_length=100)
+    interface: str = Field("eth0", min_length=1, max_length=32)
+    alert_minutes: int = Field(5, ge=2, le=60, strict=True)
+    verify_tls: StrictBool = True
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, value: str) -> str:
+        return _web_address(value, "an address")
+
+    @field_validator("org", "bucket", "host", "interface")
+    @classmethod
+    def _plain(cls, value: str) -> str:
+        # These go into a query; `${` would be worked out inside it.
+        value = value.strip()
+        if not value or not value.isprintable() or "${" in value:
+            raise ValueError("Enter a plain name.")
+        return value
+
+
 class IntegrationInvalid(Exception):
     """What was sent cannot be saved or tested; the text says why."""
 
@@ -194,6 +229,18 @@ class PiholeSave(PiholeBody):
     enabled: StrictBool
 
 
+class InfluxBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    config: InfluxConfig
+    # The token. Left out or blank keeps the stored one.
+    password: str | None = Field(None, max_length=SECRET_MAX)
+
+
+class InfluxSave(InfluxBody):
+    enabled: StrictBool
+
+
 class IntegrationRead[C: BaseModel](BaseModel):
     """What Settings shows (R1, R6). Never the secret: only when it was saved."""
 
@@ -212,6 +259,7 @@ class IntegrationsRead(BaseModel):
     dns: IntegrationRead[DnsConfig]
     unifi: IntegrationRead[UnifiConfig]
     pihole: IntegrationRead[PiholeConfig]
+    influxdb: IntegrationRead[InfluxConfig]
 
 
 class TestRead(BaseModel):
@@ -270,6 +318,7 @@ def read_integrations(session: Session) -> IntegrationsRead:
         dns=_read(_row(session, "dns"), DnsConfig),
         unifi=_read(_row(session, "unifi"), UnifiConfig),
         pihole=_read(_row(session, "pihole"), PiholeConfig),
+        influxdb=_read(_row(session, "influxdb"), InfluxConfig),
     )
 
 
@@ -331,7 +380,9 @@ def reset_dns(session: Session, now: datetime) -> None:
     session.flush()
 
 
-def _password(row: Integration | None, config: UnifiConfig | PiholeConfig, sent: str | None) -> str:
+def _password(
+    row: Integration | None, config: UnifiConfig | PiholeConfig | InfluxConfig, sent: str | None
+) -> str:
     """The password to use: the one sent, else the stored one if the address is the same."""
     if sent:
         return sent
@@ -369,6 +420,35 @@ def save_pihole(session: Session, body: PiholeSave, now: datetime) -> Integratio
     return read_integrations(session)
 
 
+def save_influx(session: Session, body: InfluxSave, now: datetime) -> IntegrationsRead:
+    token = _password(_row(session, "influxdb", lock=True), body.config, body.password)
+    row, before, _ = _store(session, "influxdb", body.enabled, body.config, now)
+    if row.secret != token:
+        row.secret, row.secret_saved_at = token, now
+    _forget_status(row)
+    old = before or {}
+    moved = any(old.get(k) != getattr(body.config, k) for k in ("url", "org", "bucket", "host"))
+    if not body.enabled or moved:
+        _forget_health(session)
+    else:
+        # Read again now, with every range, so a new interface shows at once.
+        session.execute(update(HealthState).values(tried_at=None, data={}))
+    session.flush()
+    return read_integrations(session)
+
+
+def influx_row(session: Session) -> tuple[InfluxConfig, str] | None:
+    """The saved settings and token while InfluxDB is on."""
+    row = _row(session, "influxdb")
+    if row is None or not row.enabled or row.config is None or row.secret is None:
+        return None
+    return InfluxConfig.model_validate(row.config), row.secret
+
+
+def _forget_health(session: Session) -> None:
+    session.execute(delete(HealthState))
+
+
 def _forget_pihole(session: Session) -> None:
     session.execute(delete(PiholeState))
 
@@ -391,6 +471,8 @@ def remove_integration(session: Session, key: Key, now: datetime) -> Integration
         _forget_status(row)
         if key == "dns":
             reset_dns(session, now)
+        elif key == "influxdb":
+            _forget_health(session)
         elif key == "pihole":
             _forget_pihole(session)
         else:
@@ -542,11 +624,11 @@ def read_pihole_if_due(session: Session, source: PiholeSource, now: datetime) ->
 
 
 def request_test(
-    session: Session, key: Key, body: DnsBody | UnifiBody | PiholeBody, now: datetime
+    session: Session, key: Key, body: DnsBody | UnifiBody | PiholeBody | InfluxBody, now: datetime
 ) -> TestRead:
     """Ask the monitor to try the values on screen. Saves nothing and sends no alert (R5)."""
     secret = None
-    if isinstance(body, UnifiBody | PiholeBody):
+    if isinstance(body, UnifiBody | PiholeBody | InfluxBody):
         secret = _password(_row(session, key), body.config, body.password)
     session.execute(delete(IntegrationTest).where(IntegrationTest.key == key))
     row = IntegrationTest(
@@ -598,9 +680,32 @@ def _test_pihole(config: PiholeConfig, password: str) -> tuple[bool, str]:
     return True, f"Signed in. Pi-hole answered {totals['lookups']:,} lookups in the last 24 hours."
 
 
+def _test_influx(config: InfluxConfig, token: str) -> tuple[bool, str]:
+    client = Influx(
+        config.url,
+        token,
+        config.org,
+        config.bucket,
+        config.host,
+        config.interface,
+        config.verify_tls,
+    )
+    try:
+        heard = client.current()["at"]
+    except InfluxError as error:
+        return False, f"{error}."
+    finally:
+        client.close()
+    if heard is None:
+        return False, f"Signed in, but there are no readings from {config.host} in the last day."
+    return True, f"Signed in. Readings from {config.host} are there."
+
+
 def _run_test(row: IntegrationTest) -> tuple[bool, str]:
     if row.key == "dns":
         return _test_dns(DnsConfig.model_validate(row.config))
+    if row.key == "influxdb":
+        return _test_influx(InfluxConfig.model_validate(row.config), row.secret or "")
     if row.key == "pihole":
         return _test_pihole(PiholeConfig.model_validate(row.config), row.secret or "")
     return _test_unifi(UnifiConfig.model_validate(row.config), row.secret or "")

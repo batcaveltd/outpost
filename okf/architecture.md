@@ -125,6 +125,10 @@ After a scan the router answered, the monitor reads the integrations that are on
   one reused session. Only the latest figures are kept (`network_pihole_state`);
   `pihole_page.py` matches addresses to devices when the page asks. Lookups by device and
   domain names stay out of chat, Discord, Activity and logs.
+- `health.py` reads Telegraf's readings from InfluxDB 2 (`influx.py`, PRD-0006) once a
+  minute, the longer graph ranges less often. It keeps only the latest (`network_health_state`)
+  and alerts once when the newest reading is older than the chosen delay, once when readings
+  return. Time the monitor itself was not running does not count as silence.
 
 Each works in its own savepoint, so one that fails leaves the device check recorded. An alert
 about DNS that ntfy never answered is tried again for a day (`retry_unsent`). The monitor and

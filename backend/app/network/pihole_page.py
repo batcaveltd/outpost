@@ -55,6 +55,8 @@ class PiholePage(BaseModel):
     enabled: bool
     # Pi-hole's own dashboard, from the saved address.
     admin_url: str | None = None
+    # Whether the Device Health button shows (PRD-0006 R3).
+    device_health: bool = False
     read_at: datetime | None = None
     # Why the latest read failed, and since when; the figures are then old.
     failing_since: datetime | None = None
@@ -74,7 +76,8 @@ def _devices_at(session: Session, addresses: list[str]) -> dict[str, Device]:
 
 
 def read_pihole_page(session: Session) -> PiholePage:
-    integration = read_integrations(session).pihole
+    integrations = read_integrations(session)
+    integration = integrations.pihole
     if not integration.enabled:
         return PiholePage(enabled=False)
     state = session.get(PiholeState, True)
@@ -88,6 +91,7 @@ def read_pihole_page(session: Session) -> PiholePage:
                 client.device_id, client.name = str(device.id), display_name(device)
     return PiholePage(
         enabled=True,
+        device_health=integrations.influxdb.enabled,
         admin_url=f"{integration.config.url}/admin" if integration.config else None,
         read_at=state.read_at if state is not None else None,
         failing_since=integration.failing_since,

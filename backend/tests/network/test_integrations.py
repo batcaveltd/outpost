@@ -53,6 +53,7 @@ def test_every_integration_is_off_at_first(signed_in):
         "dns": (False, "off"),
         "unifi": (False, "off"),
         "pihole": (False, "off"),
+        "influxdb": (False, "off"),
     }
 
 

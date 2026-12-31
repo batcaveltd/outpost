@@ -75,6 +75,7 @@ button:disabled { opacity: .6; cursor: default; }
 .title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .title-row h2 { margin: 0; }
 .push { margin-left: auto; }
+.buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
 a.button {
   display: inline-block; font-size: 13px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border);
@@ -252,3 +253,4 @@ main.pihole > * + * { margin-top: 16px; }
 .chart .axis { stroke: var(--border); }
 .chart .times { display: flex; justify-content: space-between; }
 @media (max-width: 800px) { .pair, .pair.three { grid-template-columns: 1fr; } }
+.statuses { list-style: none; margin: 0; padding: 0; display: flex; gap: 16px; flex-wrap: wrap; }

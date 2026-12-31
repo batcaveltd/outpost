@@ -33,11 +33,18 @@ export function Pihole() {
     <main className="pihole">
       <div className="title-row">
         <h1>Pi-hole</h1>
-        {read?.adminUrl != null && (
-          <a className="button push" href={read.adminUrl} target="_blank" rel="noreferrer">
-            Open Pi-hole admin
-          </a>
-        )}
+        <div className="buttons push">
+          {read?.deviceHealth === true && (
+            <Link className="button" to="/pihole/health">
+              Device Health
+            </Link>
+          )}
+          {read?.adminUrl != null && (
+            <a className="button" href={read.adminUrl} target="_blank" rel="noreferrer">
+              Open Pi-hole admin
+            </a>
+          )}
+        </div>
       </div>
       {error !== null && <p role="alert">The figures could not be loaded: {error}</p>}
       {read === null ? (
