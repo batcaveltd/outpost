@@ -25,7 +25,7 @@ const FIGURES = {
   looked_up: [{ domain: "example.com", count: 4 }],
   blocked: [{ domain: "ads.example", count: 3 }],
 };
-const ON = { enabled: true, read_at: "2026-12-31T12:10:00Z", failing_since: null, note: null, figures: FIGURES };
+const ON = { enabled: true, admin_url: "http://pihole.example/admin", read_at: "2026-12-31T12:10:00Z", failing_since: null, note: null, figures: FIGURES };
 
 function stub(body: unknown) {
   vi.stubGlobal("fetch", (url: string) =>
@@ -50,6 +50,9 @@ it("shows totals, graphs and the lists, with devices by name", async () => {
   expect(devices.getByRole("link", { name: "Lamp" }).getAttribute("href")).toBe("/devices/abc");
   expect(devices.getByText("192.168.1.99")).toBeTruthy();
   expect(screen.getByText("6.8%")).toBeTruthy();
+  const admin = screen.getByRole("link", { name: "Open Pi-hole admin" });
+  expect(admin.getAttribute("href")).toBe("http://pihole.example/admin");
+  expect(admin.getAttribute("target")).toBe("_blank");
   expect(screen.getByRole("img", { name: "Lookups over time. Lookups: 250, Blocked: 30." })).toBeTruthy();
   expect(screen.getByRole("img", { name: "Cached and forwarded. Cached: 180, Forwarded: 40." })).toBeTruthy();
   expect(screen.getByText("ads.example")).toBeTruthy();
@@ -68,7 +71,7 @@ it("has a top bar entry only while Pi-hole is on", async () => {
   expect(await screen.findByRole("link", { name: "Pi-hole" })).toBeTruthy();
   cleanup();
 
-  stub({ enabled: false, read_at: null, failing_since: null, note: null, figures: null });
+  stub({ enabled: false, admin_url: null, read_at: null, failing_since: null, note: null, figures: null });
   show(<Header onSignOut={() => {}} />);
   await Promise.resolve();
   expect(screen.queryByRole("link", { name: "Pi-hole" })).toBeNull();

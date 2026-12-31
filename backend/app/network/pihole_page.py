@@ -53,6 +53,8 @@ class Figures(BaseModel):
 
 class PiholePage(BaseModel):
     enabled: bool
+    # Pi-hole's own dashboard, from the saved address.
+    admin_url: str | None = None
     read_at: datetime | None = None
     # Why the latest read failed, and since when; the figures are then old.
     failing_since: datetime | None = None
@@ -86,6 +88,7 @@ def read_pihole_page(session: Session) -> PiholePage:
                 client.device_id, client.name = str(device.id), display_name(device)
     return PiholePage(
         enabled=True,
+        admin_url=f"{integration.config.url}/admin" if integration.config else None,
         read_at=state.read_at if state is not None else None,
         failing_since=integration.failing_since,
         note=integration.note,

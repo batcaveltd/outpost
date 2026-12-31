@@ -141,6 +141,7 @@ def test_figures_are_read_once_a_minute_and_shown_with_device_names(signed_in, c
     assert read_pihole_if_due(db, pihole, at(0) + timedelta(seconds=60)) is True
 
     page = signed_in.get(PAGE).json()
+    assert page["admin_url"] == "http://pihole.example/admin"
     assert page["figures"]["totals"]["failed"] == 5
     assert page["figures"]["blocked"] == [{"domain": "ads.example", "count": 4}]
     assert page["figures"]["looked_up"] == [{"domain": "example.com", "count": 4}]
