@@ -40,8 +40,10 @@ from app.network.checks import (
 from app.network.dns_check import Probe, run_dns_check
 from app.network.dns_query import probe
 from app.network.integrations import (
+    PiholeSource,
     UnifiSource,
     note_result,
+    read_pihole_if_due,
     run_tests,
     take_over_environment,
 )
@@ -191,6 +193,7 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
     host = find_host_network()
     scanner = build_scanner(host)
     unifi = UnifiSource()
+    pihole = PiholeSource()
     backup_dns.install()
     # The api applies migrations on start; until it has, the tables may not exist yet.
     while True:
@@ -210,6 +213,13 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
         try:
             with Session(engine()) as session, session.begin():
                 run_tests(session, utc_now())
+            # Its own transaction, so a slow or broken Pi-hole never costs a scan (PRD-0005).
+            try:
+                with Session(engine()) as session, session.begin():
+                    read_pihole_if_due(session, pihole, utc_now())
+            except Exception as error:
+                # The type only: the text could name what was looked up.
+                log.warning("Pi-hole figures not recorded: %s", type(error).__name__)
             with Session(engine()) as session, session.begin():
                 wifi: WifiSource | None = None
                 try:

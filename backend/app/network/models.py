@@ -70,7 +70,7 @@ ALERT_KINDS = (
 # internet names, or it does not answer at all.
 DNS_FAILURES = ("internet_failing", "not_answering")
 DNS_STATES = ("working", *DNS_FAILURES)
-INTEGRATION_KEYS = ("dns", "unifi")
+INTEGRATION_KEYS = ("dns", "unifi", "pihole")
 # `discord`: a button pressed in the Discord channel (PRD-0002 R52), migration 0012.
 ACTIVITY_SOURCES = ("monitor", "web", "chat", "discord")
 
@@ -449,6 +449,18 @@ class IntegrationTest(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ok: Mapped[bool | None]
     text: Mapped[str | None] = mapped_column(Text)
+
+
+class PiholeState(Base):
+    """The one row of Pi-hole figures (PRD-0005 R10): the latest read only, never a history."""
+
+    __tablename__ = "network_pihole_state"
+    __table_args__ = (CheckConstraint("singleton", name="network_pihole_state_singleton_true"),)
+
+    singleton: Mapped[bool] = mapped_column(primary_key=True, default=True)
+    figures: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tried_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class DnsState(Base):

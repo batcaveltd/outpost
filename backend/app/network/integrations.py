@@ -15,6 +15,7 @@ saved, tested, turned off and removed, so another one adds a model and what it d
 """
 
 import logging
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from ipaddress import ip_address
 from typing import Any, Literal
@@ -29,12 +30,13 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.network.dns_query import probe
 from app.network.dns_state import STATE_TITLES, dns_state, open_failure
-from app.network.models import Address, Integration, IntegrationTest, MonitorState
+from app.network.models import Address, Integration, IntegrationTest, MonitorState, PiholeState
+from app.network.pihole import Pihole, PiholeError
 from app.network.wifi import UnifiWifi, connect_unifi
 
 log = logging.getLogger(__name__)
 
-type Key = Literal["dns", "unifi"]
+type Key = Literal["dns", "unifi", "pihole"]
 type Status = Literal["off", "waiting", "working", "failing"]
 
 SECRET_MAX = 200
@@ -136,6 +138,20 @@ class UnifiConfig(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
+class PiholeConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str
+    # Off accepts Pi-hole's own self-signed certificate.
+    verify_tls: StrictBool = True
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, value: str) -> str:
+        # The page people open ends in /admin; the API is beside it, not under it.
+        return _web_address(value, "an address").removesuffix("/admin")
+
+
 class IntegrationInvalid(Exception):
     """What was sent cannot be saved or tested; the text says why."""
 
@@ -166,6 +182,18 @@ class UnifiSave(UnifiBody):
     enabled: StrictBool
 
 
+class PiholeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    config: PiholeConfig
+    # Left out or blank keeps the stored password.
+    password: str | None = Field(None, max_length=SECRET_MAX)
+
+
+class PiholeSave(PiholeBody):
+    enabled: StrictBool
+
+
 class IntegrationRead[C: BaseModel](BaseModel):
     """What Settings shows (R1, R6). Never the secret: only when it was saved."""
 
@@ -183,6 +211,7 @@ class IntegrationRead[C: BaseModel](BaseModel):
 class IntegrationsRead(BaseModel):
     dns: IntegrationRead[DnsConfig]
     unifi: IntegrationRead[UnifiConfig]
+    pihole: IntegrationRead[PiholeConfig]
 
 
 class TestRead(BaseModel):
@@ -240,6 +269,7 @@ def read_integrations(session: Session) -> IntegrationsRead:
     return IntegrationsRead(
         dns=_read(_row(session, "dns"), DnsConfig),
         unifi=_read(_row(session, "unifi"), UnifiConfig),
+        pihole=_read(_row(session, "pihole"), PiholeConfig),
     )
 
 
@@ -301,7 +331,7 @@ def reset_dns(session: Session, now: datetime) -> None:
     session.flush()
 
 
-def _password(row: Integration | None, config: UnifiConfig, sent: str | None) -> str:
+def _password(row: Integration | None, config: UnifiConfig | PiholeConfig, sent: str | None) -> str:
     """The password to use: the one sent, else the stored one if the address is the same."""
     if sent:
         return sent
@@ -324,6 +354,25 @@ def save_unifi(session: Session, body: UnifiSave, now: datetime) -> Integrations
     return read_integrations(session)
 
 
+def save_pihole(session: Session, body: PiholeSave, now: datetime) -> IntegrationsRead:
+    password = _password(_row(session, "pihole", lock=True), body.config, body.password)
+    row, before, _ = _store(session, "pihole", body.enabled, body.config, now)
+    if row.secret != password:
+        row.secret, row.secret_saved_at = password, now
+    _forget_status(row)
+    # Figures from another server, or kept while it is off, are not shown.
+    if not body.enabled or (before or {}).get("url") != body.config.url:
+        _forget_pihole(session)
+    else:
+        session.execute(update(PiholeState).values(tried_at=None))
+    session.flush()
+    return read_integrations(session)
+
+
+def _forget_pihole(session: Session) -> None:
+    session.execute(delete(PiholeState))
+
+
 def _forget_wifi(session: Session) -> None:
     """With UniFi off, no page shows a WiFi network (R2). They are filled in again by the
     first check after it is turned on."""
@@ -342,6 +391,8 @@ def remove_integration(session: Session, key: Key, now: datetime) -> Integration
         _forget_status(row)
         if key == "dns":
             reset_dns(session, now)
+        elif key == "pihole":
+            _forget_pihole(session)
         else:
             _forget_wifi(session)
         session.execute(delete(IntegrationTest).where(IntegrationTest.key == key))
@@ -433,14 +484,70 @@ class UnifiSource:
         return self.wifi
 
 
+# --- Pi-hole ---------------------------------------------------------------------------------
+
+PIHOLE_EVERY = timedelta(seconds=60)
+
+type PiholeMaker = Callable[[str, str, bool], Pihole]
+
+
+class PiholeSource:
+    """The Pi-hole client for the saved settings, kept between reads so its session is."""
+
+    def __init__(self, make: PiholeMaker = Pihole) -> None:
+        self.make = make
+        self.made_for: tuple[dict[str, Any], str] | None = None
+        self.client: Pihole | None = None
+
+    def current(self, session: Session) -> Pihole | None:
+        row = _row(session, "pihole")
+        wanted = None
+        if row is not None and row.enabled and row.config is not None and row.secret is not None:
+            wanted = (dict(row.config), row.secret)
+        if wanted != self.made_for:
+            if self.client is not None:
+                self.client.close()
+            self.client, self.made_for = None, wanted
+            if wanted is not None:
+                config = PiholeConfig.model_validate(wanted[0])
+                self.client = self.make(config.url, wanted[1], config.verify_tls)
+        return self.client
+
+
+def read_pihole_if_due(session: Session, source: PiholeSource, now: datetime) -> bool:
+    """Read the figures once a minute while Pi-hole is on. A failed read keeps the old ones
+    and says why (R8)."""
+    client = source.current(session)
+    if client is None:
+        return False
+    state = session.get(PiholeState, True)
+    if state is None:
+        state = PiholeState(singleton=True)
+        session.add(state)
+    elif state.tried_at is not None and now - state.tried_at < PIHOLE_EVERY:
+        return False
+    state.tried_at = now
+    try:
+        state.figures = client.read()
+    except PiholeError as error:
+        note_result(session, "pihole", str(error), now)
+    else:
+        state.read_at = now
+        note_result(session, "pihole", None, now)
+    session.flush()
+    return True
+
+
 # --- Test ------------------------------------------------------------------------------------
 
 
-def request_test(session: Session, key: Key, body: DnsBody | UnifiBody, now: datetime) -> TestRead:
+def request_test(
+    session: Session, key: Key, body: DnsBody | UnifiBody | PiholeBody, now: datetime
+) -> TestRead:
     """Ask the monitor to try the values on screen. Saves nothing and sends no alert (R5)."""
     secret = None
-    if isinstance(body, UnifiBody):
-        secret = _password(_row(session, "unifi"), body.config, body.password)
+    if isinstance(body, UnifiBody | PiholeBody):
+        secret = _password(_row(session, key), body.config, body.password)
     session.execute(delete(IntegrationTest).where(IntegrationTest.key == key))
     row = IntegrationTest(
         key=key, config=body.config.model_dump(mode="json"), secret=secret, requested_at=now
@@ -480,9 +587,22 @@ def _test_unifi(config: UnifiConfig, password: str) -> tuple[bool, str]:
     return True, f"Signed in. The controller lists {devices} on WiFi."
 
 
+def _test_pihole(config: PiholeConfig, password: str) -> tuple[bool, str]:
+    client = Pihole(config.url, password, config.verify_tls)
+    try:
+        totals = client.read()["totals"]
+    except PiholeError as error:
+        return False, f"{error}."
+    finally:
+        client.close()
+    return True, f"Signed in. Pi-hole answered {totals['lookups']:,} lookups in the last 24 hours."
+
+
 def _run_test(row: IntegrationTest) -> tuple[bool, str]:
     if row.key == "dns":
         return _test_dns(DnsConfig.model_validate(row.config))
+    if row.key == "pihole":
+        return _test_pihole(PiholeConfig.model_validate(row.config), row.secret or "")
     return _test_unifi(UnifiConfig.model_validate(row.config), row.secret or "")
 
 

@@ -15,6 +15,8 @@ export type DnsConfig = {
 
 export type UnifiConfig = { url: string; username: string; site: string; verify_tls: boolean };
 
+export type PiholeConfig = { url: string; verify_tls: boolean };
+
 export type Integration<C> = {
   enabled: boolean;
   /** Null until it is set up, and after Remove. */
@@ -28,7 +30,11 @@ export type Integration<C> = {
   note: string | null;
 };
 
-export type Integrations = { dns: Integration<DnsConfig>; unifi: Integration<UnifiConfig> };
+export type Integrations = {
+  dns: Integration<DnsConfig>;
+  unifi: Integration<UnifiConfig>;
+  pihole: Integration<PiholeConfig>;
+};
 export type IntegrationTest = { id: string; finished: boolean; ok: boolean | null; text: string | null };
 
 function parseIntegration<C>(value: unknown, config: (o: Json) => C): Integration<C> {
@@ -61,6 +67,7 @@ export function parseIntegrations(body: unknown): Integrations {
       site: str(c, "site"),
       verify_tls: bool(c, "verify_tls"),
     })),
+    pihole: parseIntegration(o.pihole, (c) => ({ url: str(c, "url"), verify_tls: bool(c, "verify_tls") })),
   };
 }
 

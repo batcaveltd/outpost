@@ -43,10 +43,10 @@ function stub(answer: (call: Call) => [number, unknown], first: object = { dns: 
   const calls: Call[] = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const call = { method: init?.method ?? "GET", url, body: init?.body ? JSON.parse(String(init.body)) : undefined };
-    if (call.method === "GET" && url === BASE) return new Response(JSON.stringify(first));
+    if (call.method === "GET" && url === BASE) return new Response(JSON.stringify({ pihole: OFF, ...first }));
     calls.push(call);
     const [status, body] = answer(call);
-    return new Response(JSON.stringify(body), { status });
+    return new Response(JSON.stringify(status === 200 && "dns" in (body as object) ? { pihole: OFF, ...(body as object) } : body), { status });
   });
   return calls;
 }
@@ -162,4 +162,28 @@ it("gives up on a test when the monitor never answers", async () => {
   stub(({ method }) => [method === "POST" ? 202 : 200, { id: "t1", finished: false, ok: null, text: null }]);
 
   expect((await testIntegration("dns", { config: {} }, async () => {})).ok).toBe(false);
+});
+
+it("saves Pi-hole with its app password, which is not kept on screen", async () => {
+  const saved = {
+    ...OFF,
+    enabled: true,
+    status: "waiting",
+    secret_saved_at: "2026-12-31T12:00:00Z",
+    config: { url: "http://192.168.1.2", verify_tls: true },
+  };
+  const calls = stub(() => [200, { dns: OFF, unifi: OFF, pihole: saved }]);
+  const pihole = await card("Pi-hole");
+  fireEvent.click(pihole.getByRole("switch"));
+  fireEvent.change(pihole.getByLabelText("Pi-hole address"), { target: { value: "http://192.168.1.2" } });
+  fireEvent.change(pihole.getByLabelText("App password"), { target: { value: "not-real" } });
+  fireEvent.click(pihole.getByRole("button", { name: "Save" }));
+
+  await waitFor(() => expect(pihole.getByText(/Saved\./)).toBeTruthy());
+  expect(calls[0]).toEqual({
+    method: "PUT",
+    url: `${BASE}/pihole`,
+    body: { enabled: true, config: { url: "http://192.168.1.2", verify_tls: true }, password: "not-real" },
+  });
+  expect((pihole.getByLabelText("App password") as HTMLInputElement).value).toBe("");
 });
