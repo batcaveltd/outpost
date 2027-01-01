@@ -84,7 +84,7 @@ export function Header({ onSignOut, monitorRefresh = 0 }: Props) {
                 className={`${/^\/(devices|review)/.test(pathname) ? "on" : ""}${waiting ? " waiting" : ""}`.trim()}
                 aria-label={waiting ? `Devices, ${newDevices} new to review` : undefined}
               >
-                Devices{waiting && ` ${newDevices}`}
+                Devices{waiting && ` (${newDevices})`}
               </Link>
               <NavLink to="/chat" className={linkClass}>
                 Chat

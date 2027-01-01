@@ -105,7 +105,7 @@ it("marks Devices with how many new devices wait for review", async () => {
   monitorReply(null, { new_devices: 2 });
   renderAt("/review");
   const link = await screen.findByRole("link", { name: "Devices, 2 new to review" });
-  expect(link.textContent).toBe("Devices 2");
+  expect(link.textContent).toBe("Devices (2)");
   expect(link.className).toBe("on waiting");
   expect(link.getAttribute("href")).toBe("/devices");
 });
