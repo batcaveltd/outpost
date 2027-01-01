@@ -1,6 +1,7 @@
 # Update Log
 
 ## 2026-12-31
+* Review sets a device type when keeping a device. Overview, the device list and the figures and integration status on Settings read again every 30 seconds while in view (`frontend/src/usePoll.ts`).
 * **PRD-0007**: Added the WAN module to [architecture](architecture.md) and [overview](overview.md), and migration `0020` to [data model](data-model.md).
 * **PRD-0006**: Added the InfluxDB reader and the Device Health page to [architecture](architecture.md) and migration `0019` to [data model](data-model.md).
 * **PRD-0005**: Added the Pi-hole reader and page to [architecture](architecture.md) and migration `0018` to [data model](data-model.md).

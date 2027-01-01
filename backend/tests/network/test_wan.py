@@ -411,11 +411,14 @@ def test_a_failed_speed_test_says_why(signed_in, db):
 
 
 class Server(BaseHTTPRequestHandler):
+    """Cloudflare's speed test, which refuses a download of 100 MB or more."""
+
     protocol_version = "HTTP/1.1"
     status = 200
 
     def do_GET(self):
-        self.send_response(self.status)
+        asked = int(self.path.rpartition("=")[2])
+        self.send_response(403 if asked >= 100_000_000 else self.status)
         self.send_header("Content-Length", "1000000")
         self.end_headers()
         try:

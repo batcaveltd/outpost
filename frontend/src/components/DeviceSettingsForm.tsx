@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { ApiError, type DeviceDetail, type DeviceUpdate, messageOf, updateDevice } from "../api";
 import { when } from "../format";
+import { TypeSelect } from "./TypeSelect";
 
 type Props = { device: DeviceDetail; onSaved: (device: DeviceDetail) => void; onUnmute: () => void };
 
@@ -62,14 +63,7 @@ export function DeviceSettingsForm({ device, onSaved, onUnmute }: Props) {
           </div>
           <div className="field">
             <label htmlFor="device-type">Type</label>
-            <select id="device-type" value={typeId} onChange={(e) => setTypeId(e.target.value)}>
-              {device.types.map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.name}
-                </option>
-              ))}
-              <option value="">Other</option>
-            </select>
+            <TypeSelect id="device-type" types={device.types} value={typeId} onChange={setTypeId} />
           </div>
           <div className="field">
             <label htmlFor="device-notes">Notes</label>

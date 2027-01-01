@@ -127,6 +127,7 @@ export type ReviewDevice = {
   firstSeenAt: string;
   lastSeenAt: string;
   addresses: AddressBrief[];
+  typeId: string | null;
   markedNotRecognizedAt: string | null;
   timesOnNetwork: TimeOnNetwork[];
 };
@@ -137,6 +138,8 @@ export type ReviewList = {
   notRecognized: number;
   firstScan: boolean;
   keptDevices: { id: string; name: string | null }[];
+  /** What the Type list can pick from; no type shows as Other. */
+  types: TypeBrief[];
 };
 
 /** Values a device edit may change (R36); only the keys present are sent. */
@@ -148,7 +151,7 @@ export type DeviceUpdate = Partial<{
   typeId: string | null;
 }>;
 
-export type KeepItem = { id: string; name: string; watched: boolean };
+export type KeepItem = { id: string; name: string; watched: boolean; typeId: string | null };
 
 // --- Parsing ---------------------------------------------------------------------------------
 
@@ -287,6 +290,7 @@ export function parseReview(body: unknown): ReviewList {
       firstSeenAt: str(d, "first_seen_at"),
       lastSeenAt: str(d, "last_seen_at"),
       addresses: list(d, "addresses", addressBrief),
+      typeId: strOrNull(d, "type_id"),
       markedNotRecognizedAt: strOrNull(d, "marked_not_recognized_at"),
       timesOnNetwork: list(d, "times_on_network", (t) => ({
         startedAt: str(t, "started_at"),
@@ -297,6 +301,7 @@ export function parseReview(body: unknown): ReviewList {
     notRecognized: num(o, "not_recognized"),
     firstScan: bool(o, "first_scan"),
     keptDevices: list(o, "kept_devices", (k) => ({ id: str(k, "id"), name: strOrNull(k, "name") })),
+    types: list(o, "types", typeBrief),
   };
 }
 
@@ -353,7 +358,11 @@ export async function getReview(): Promise<ReviewList> {
 }
 
 export async function keepDevices(items: KeepItem[]): Promise<ReviewList> {
-  return parseReview(await request("POST", `${BASE}/review/keep`, { devices: items }));
+  return parseReview(
+    await request("POST", `${BASE}/review/keep`, {
+      devices: items.map(({ typeId, ...item }) => ({ ...item, type_id: typeId })),
+    }),
+  );
 }
 
 export async function mergeDevice(id: string, intoDeviceId: string): Promise<ReviewList> {

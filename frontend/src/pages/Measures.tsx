@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { type AlertTiming, type DiscordFigures, getMeasures, type Measures as Figures, messageOf } from "../api";
 import { MeasureTile } from "../components/MeasureTile";
 import { clock, duration, minutesSince, plural, seconds, shortDate, when } from "../format";
+import { usePoll } from "../usePoll";
 
 function timingValue(timing: AlertTiming): string {
   return timing.medianSeconds === null ? "None" : seconds(timing.medianSeconds);
@@ -82,6 +83,12 @@ export function Measures() {
       live = false;
     };
   }, []);
+  usePoll(() => {
+    // A failed read leaves the figures as they were; the next one may work.
+    getMeasures()
+      .then((figures) => setView({ kind: "ready", figures }))
+      .catch(() => {});
+  });
 
   return (
     <section className="card" aria-labelledby="s-measures" aria-busy={view.kind === "loading"}>
