@@ -216,6 +216,8 @@ main.chatpage .msg { max-width: 80%; }
 .integrations { display: flex; flex-direction: column; gap: 12px; }
 .integrations > h2, .integrations > p { margin: 0; }
 .integrations h3 { font-size: 15px; margin: 0; }
+.integrations h4 { font-size: 14px; margin: 0; }
+.integrations .part { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 14px; }
 form.integration { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; margin-top: 12px; }
 form.integration > .actions, form.integration > p { grid-column: 1 / -1; margin-bottom: 8px; }
 form.integration button.primary { align-self: auto; }
