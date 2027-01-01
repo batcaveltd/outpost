@@ -42,7 +42,7 @@ at fault, or when it happened.
 
 ## Page
 - **R6**: A status line says whether the internet is working and when it was checked.
-- **R7**: Latency and packet loss for each target, now and as a graph.
+- **R7**: Latency and packet loss for each target, now and as a graph. The two graphs share one card, "Connection quality", and are switched between.
 - **R8**: Speed test results: the latest download and upload, and a graph of the last 7 days, since tests are hours apart.
 - **R9**: Router uptime, traffic on the internet port and port errors, using 64-bit counters.
 - **R21**: Router CPU and memory use, now and as a graph, when the router reports them.

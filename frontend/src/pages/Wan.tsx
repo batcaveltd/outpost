@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { getWan, type HealthSpan, messageOf, startSpeedTest, type Wan as Read, type WanLine, type WanRouter, type WanState } from "../api";
 import { LineChart } from "../components/LineChart";
 import { SpanSelect } from "../components/SpanSelect";
+import { ViewChips } from "../components/ViewChips";
 import { bitRate, clock, duration, shortDate, sinceWhen } from "../format";
 
 const REFRESH_MS = 30_000;
@@ -102,6 +103,7 @@ type BodyProps = { read: Read; span: HealthSpan; onSpeedTest: () => void; proble
 
 function Body({ read, span, onSpeedTest, problem }: BodyProps) {
   const state = STATES[read.state];
+  const [quality, setQuality] = useState<"ms" | "loss">("ms");
   const timeLabel = span === "7d" ? shortDate : clock;
   const name = (t: { address: string; isRouter: boolean }) => (t.isRouter ? `Router ${t.address}` : t.address);
   const lines = (of: "ms" | "loss") =>
@@ -128,8 +130,25 @@ function Body({ read, span, onSpeedTest, problem }: BodyProps) {
           ))}
         </div>
       )}
-      <LineChart title="Latency" times={read.times} format={ms} timeLabel={timeLabel} series={lines("ms")} />
-      <LineChart title="Lost pings" times={read.times} format={lost} timeLabel={timeLabel} series={lines("loss")} />
+      <LineChart
+        title="Connection quality"
+        label={`Connection quality, ${quality === "ms" ? "Latency" : "Lost pings"}`}
+        times={read.times}
+        format={quality === "ms" ? ms : lost}
+        timeLabel={timeLabel}
+        series={lines(quality)}
+        controls={
+          <ViewChips
+            label="Quality to show"
+            views={[
+              ["ms", "Latency"],
+              ["loss", "Lost pings"],
+            ]}
+            shown={quality}
+            onPick={setQuality}
+          />
+        }
+      />
       <Speed read={read} onSpeedTest={onSpeedTest} problem={problem} />
       <Router router={read.router} timeLabel={timeLabel} />
       <section className="card" aria-labelledby="wan-events">
@@ -235,15 +254,7 @@ function WanTraffic({ router, timeLabel }: { router: WanRouter; timeLabel: (iso:
       timeLabel={timeLabel}
       series={series}
       controls={
-        hasPorts && (
-          <div className="chips" role="group" aria-label="Traffic to show">
-            {views.map(([key, name]) => (
-              <button type="button" className="chip" key={key} aria-pressed={view === key} onClick={() => setPicked(key)}>
-                {name}
-              </button>
-            ))}
-          </div>
-        )
+        hasPorts && <ViewChips label="Traffic to show" views={views} shown={view} onPick={setPicked} />
       }
     />
   );

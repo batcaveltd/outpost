@@ -75,7 +75,7 @@ test("shows the connection, the speed, the router and past events", async () => 
 
 test("leaves a gap in the graph where nothing answered", async () => {
   show(ON);
-  const chart = await screen.findByRole("img", { name: /^Latency\./ });
+  const chart = await screen.findByRole("img", { name: /^Connection quality, Latency\./ });
   // One line for the router, and one each side of the gap.
   expect(chart.querySelectorAll("polyline")).toHaveLength(3);
 });
@@ -119,7 +119,7 @@ test("shows the router's CPU, memory and every port, with the highest minute und
 
 test("reads one time at a time with the arrow keys", async () => {
   show(ON);
-  const chart = await screen.findByRole("img", { name: /^Latency\./ });
+  const chart = await screen.findByRole("img", { name: /^Connection quality, Latency\./ });
   const row = () => within(chart.closest("figure") as HTMLElement).getAllByRole("row")[2]?.textContent;
   expect(row()).toMatch(/^ 1\.1\.1\.19 ms/);
 
@@ -128,4 +128,13 @@ test("reads one time at a time with the arrow keys", async () => {
 
   expect(within(chart.closest("figure") as HTMLElement).getByText("Then")).toBeTruthy();
   expect(row()).toMatch(/^ 1\.1\.1\.1None/);
+});
+
+test("switches one card between latency and lost pings", async () => {
+  show(ON);
+  await screen.findByRole("img", { name: /^Connection quality, Latency\./ });
+  expect(screen.queryByRole("img", { name: /Lost pings/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Lost pings" }));
+  expect(screen.getByRole("img", { name: /^Connection quality, Lost pings\. Router 192\.168\.1\.1: latest 0%/ })).toBeTruthy();
+  expect(screen.queryByRole("img", { name: /Latency/ })).toBeNull();
 });
