@@ -174,10 +174,11 @@ it("saves Pi-hole with its app password, which is not kept on screen", async () 
   };
   const calls = stub(() => [200, { dns: OFF, unifi: OFF, pihole: saved, influxdb: OFF }]);
   const pihole = await card("Pi-hole");
-  fireEvent.click(pihole.getByRole("switch"));
+  fireEvent.click(pihole.getByRole("switch", { name: /, Pi-hole/ }));
   fireEvent.change(pihole.getByLabelText("Pi-hole address"), { target: { value: "http://192.168.1.2" } });
   fireEvent.change(pihole.getByLabelText("App password"), { target: { value: "not-real" } });
   fireEvent.click(pihole.getByRole("button", { name: "Save" }));
+  expect(pihole.getByRole("region", { name: "Device Health" })).toBeTruthy();
 
   await waitFor(() => expect(pihole.getByText(/Saved\./)).toBeTruthy());
   expect(calls[0]).toEqual({

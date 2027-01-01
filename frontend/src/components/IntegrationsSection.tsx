@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   type DnsConfig,
   type InfluxConfig,
@@ -162,7 +162,7 @@ function UnifiIntegration({ integration, onSaved }: CardProps<UnifiConfig>) {
   );
 }
 
-function PiholeIntegration({ integration, onSaved }: CardProps<PiholeConfig>) {
+function PiholeIntegration({ integration, onSaved, part }: CardProps<PiholeConfig> & { part: ReactNode }) {
   const c = integration.config;
   const [url, setUrl] = useState(c?.url ?? "");
   const [password, setPassword] = useState("");
@@ -172,6 +172,7 @@ function PiholeIntegration({ integration, onSaved }: CardProps<PiholeConfig>) {
     <IntegrationCard
       id="pihole"
       title="Pi-hole"
+      part={part}
       about="Adds a Pi-hole page with the last 24 hours of lookups, read from Pi-hole 6 once a minute. Nothing on Pi-hole is changed."
       integration={integration}
       onSaved={(all) => {
@@ -222,6 +223,7 @@ function InfluxIntegration({ integration, onSaved }: CardProps<InfluxConfig>) {
     <IntegrationCard
       id="influxdb"
       title="Device Health"
+      nested
       about="Adds a Device Health page to the Pi-hole page, with the machine’s CPU, memory, disk and network, read from InfluxDB 2 where Telegraf sends them. Alerts you when the readings stop. Nothing in InfluxDB is changed."
       integration={integration}
       onSaved={(all) => {
@@ -320,8 +322,11 @@ export function IntegrationsSection({ discord }: { discord: string | null }) {
         <>
           <DnsIntegration integration={all.dns} onSaved={saved} />
           <UnifiIntegration integration={all.unifi} onSaved={saved} />
-          <PiholeIntegration integration={all.pihole} onSaved={saved} />
-          <InfluxIntegration integration={all.influxdb} onSaved={saved} />
+          <PiholeIntegration
+            integration={all.pihole}
+            onSaved={saved}
+            part={<InfluxIntegration integration={all.influxdb} onSaved={saved} />}
+          />
         </>
       )}
       <div className="card title-row">
