@@ -524,6 +524,11 @@ class WanRouter(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
     received: Mapped[float] = mapped_column(Float)
     sent: Mapped[float] = mapped_column(Float)
+    # Percent in use, and {port: [received, sent]} for the ports that carried anything
+    # (R21, R22), migration 0021. Null when the router does not say.
+    cpu: Mapped[float | None] = mapped_column(Float)
+    memory: Mapped[float | None] = mapped_column(Float)
+    ports: Mapped[dict[str, list[float]] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class WanEvent(Base):

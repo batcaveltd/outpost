@@ -9,7 +9,7 @@ import {
 } from "../api";
 import { LineChart } from "../components/LineChart";
 import { SpanSelect } from "../components/SpanSelect";
-import { clock, duration, rate, shortDate, sinceWhen } from "../format";
+import { bitRate, clock, duration, shortDate, sinceWhen } from "../format";
 
 const REFRESH_MS = 60_000;
 
@@ -67,6 +67,7 @@ export function DeviceHealth() {
 }
 
 const share = (value: number) => `${value.toFixed(1)}%`;
+const axisShare = (value: number) => `${Number(value.toFixed(1))}%`;
 
 function Body({ read, span }: { read: Read; span: HealthSpan }) {
   const c = read.current;
@@ -111,7 +112,7 @@ function Body({ read, span }: { read: Read; span: HealthSpan }) {
           title="CPU and memory"
           times={read.use.map((s) => s.at)}
           top={100}
-          format={share}
+          format={axisShare}
           timeLabel={timeLabel}
           series={[
             { name: "CPU", colour: "var(--accent)", values: read.use.map((s) => s.cpu) },
@@ -121,11 +122,11 @@ function Body({ read, span }: { read: Read; span: HealthSpan }) {
         <LineChart
           title={`Network on ${read.interface}`}
           times={read.net.map((s) => s.at)}
-          format={rate}
+          format={bitRate}
           timeLabel={timeLabel}
           series={[
-            { name: "In", colour: "var(--accent)", values: read.net.map((s) => s.received) },
-            { name: "Out", colour: "var(--ok)", values: read.net.map((s) => s.sent) },
+            { name: "In", colour: "var(--accent)", values: read.net.map((s) => s.received * 8) },
+            { name: "Out", colour: "var(--ok)", values: read.net.map((s) => s.sent * 8) },
           ]}
         />
       </div>

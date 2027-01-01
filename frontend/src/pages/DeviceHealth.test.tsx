@@ -42,7 +42,7 @@ test("shows the figures, the graphs and a way back", async () => {
 
   expect(await screen.findByText("25.0%")).toBeTruthy();
   expect(screen.getByText("2 h")).toBeTruthy();
-  expect(screen.getByRole("img", { name: /In: latest 1\.0 Mb\/s, Out: latest 1\.0 kb\/s/ })).toBeTruthy();
+  expect(screen.getByRole("img", { name: /In: latest 1 Mb\/s, Out: latest 1 kb\/s/ })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Back to Pi-hole" }).getAttribute("href")).toBe("/pihole");
 });
 

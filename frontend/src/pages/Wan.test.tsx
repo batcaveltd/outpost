@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
 import { Wan } from "./Wan";
 
 const T = "2026-10-01T12:00:00Z";
+const LINE = { values: [125000, 250000], now: 250000, average: 150000, highest: 12_500_000 };
 const ON = {
   enabled: true,
   state: "working",
@@ -28,7 +29,17 @@ const ON = {
     read_at: T,
     uptime: 7200,
     errors: 3,
-    traffic: [{ at: T, received: 125000, sent: 125 }],
+    cpu: 12.5,
+    memory: 41,
+    times: [T, "2026-10-01T12:15:00Z"],
+    received: LINE,
+    sent: LINE,
+    cpu_line: { values: [10, 12.5], now: 12.5, average: 11, highest: 30 },
+    memory_line: { values: [40, 41], now: 41, average: 40, highest: 41 },
+    ports: [
+      { name: "eth0", received: LINE, sent: LINE },
+      { name: "eth4", received: LINE, sent: LINE },
+    ],
     failing_since: null,
     note: null,
   },
@@ -88,4 +99,27 @@ test("says where to turn it on when it is off, and where the router is set up", 
   cleanup();
   show({ ...ON, router: null });
   expect(await screen.findByText(/turn on Router under WAN/)).toBeTruthy();
+});
+
+test("shows the router's CPU, memory and every port, with the highest minute under the graph", async () => {
+  show(ON);
+
+  expect(await screen.findByText("12.5%", { selector: "b" })).toBeTruthy();
+  const into = screen.getByRole("img", { name: "Into the router, by port. eth0: latest 2 Mb/s, eth4: latest 2 Mb/s." });
+  const figures = within(into.closest("figure") as HTMLElement).getAllByRole("row")[2];
+  expect(figures?.textContent).toContain("eth4");
+  expect(figures?.textContent).toMatch(/2 Mb\/s1\.2 Mb\/s100 Mb\/s$/);
+});
+
+test("reads one time at a time with the arrow keys", async () => {
+  show(ON);
+  const chart = await screen.findByRole("img", { name: /^Latency\./ });
+  const row = () => within(chart.closest("figure") as HTMLElement).getAllByRole("row")[2]?.textContent;
+  expect(row()).toMatch(/^ 1\.1\.1\.19 ms/);
+
+  fireEvent.keyDown(chart, { key: "ArrowLeft" });
+  fireEvent.keyDown(chart, { key: "ArrowLeft" });
+
+  expect(within(chart.closest("figure") as HTMLElement).getByText("Then")).toBeTruthy();
+  expect(row()).toMatch(/^ 1\.1\.1\.1None/);
 });

@@ -343,26 +343,89 @@ def test_a_failed_read_keeps_the_last_figures(signed_in, db):
     assert (found.uptime, found.note, found.read_at) == (9.0, "The router did not answer", at(0))
 
 
-def snmp(argv, folder):
+PORT = ".1.3.6.1.2.1.31.1.1.1"
+ROUTER_SAYS = {
+    f"{PORT}.1.1": "lo",
+    f"{PORT}.1.4": "eth0",
+    f"{PORT}.1.5": "eth1",
+    ".1.3.6.1.2.1.1.3.0": "12300",
+    f"{PORT}.6.4": "1965035582031",
+    f"{PORT}.10.4": "7",
+    f"{PORT}.6.5": "50",
+    f"{PORT}.10.5": "60",
+    ".1.3.6.1.2.1.2.2.1.14.4": "1",
+    ".1.3.6.1.2.1.2.2.1.20.4": "2",
+    ".1.3.6.1.4.1.2021.11.53.0": "9000",
+    ".1.3.6.1.4.1.2021.11.67.0": "4",
+    ".1.3.6.1.4.1.2021.4.5.0": "1000",
+    ".1.3.6.1.4.1.2021.4.6.0": "500",
+    ".1.3.6.1.4.1.2021.4.14.0": "50",
+    ".1.3.6.1.4.1.2021.4.15.0": "50",
+}
+
+
+def snmp(argv, folder, says=ROUTER_SAYS):
     assert COMMUNITY not in " ".join(argv)
+    asked = argv[argv.index("192.168.1.1") + 1 :]
     if argv[0] == "snmpwalk":
-        out = '.1.3.6.1.2.1.31.1.1.1.1.1 "lo"\n.1.3.6.1.2.1.31.1.1.1.1.4 "eth0"\n'
+        found = {oid: v for oid, v in says.items() if oid.startswith(asked[0] + ".")}
+        out = "".join(f'{oid} "{v}"\n' for oid, v in found.items())
+        out = out or f"{asked[0]} No Such Object available on this agent at this OID\n"
     else:
-        out = (
-            ".1.3.6.1.2.1.25.1.1.0 No Such Object available on this agent at this OID\n"
-            ".1.3.6.1.2.1.1.3.0 12300\n"
-            ".1.3.6.1.2.1.31.1.1.1.6.4 1965035582031\n"
-            ".1.3.6.1.2.1.31.1.1.1.10.4 7\n"
-            ".1.3.6.1.2.1.2.2.1.14.4 1\n"
-            ".1.3.6.1.2.1.2.2.1.20.4 2\n"
-        )
+        none = "No Such Object available on this agent at this OID"
+        out = "".join(f"{oid} {says.get(oid, none)}\n" for oid in asked)
     return subprocess.CompletedProcess(argv, 0, out, "")
 
 
-def test_the_64_bit_counters_are_read():
+def test_the_64_bit_counters_are_read_with_every_port_and_the_memory():
     assert read_router("192.168.1.1", COMMUNITY, "eth0", snmp) == RouterRead(
-        123.0, 1965035582031, 7, 3
+        123.0,
+        1965035582031,
+        7,
+        3,
+        memory=40.0,
+        idle=(9000, 4),
+        ports={"eth0": (1965035582031, 7), "eth1": (50, 60)},
     )
+
+
+def test_the_processors_own_figures_are_used_when_there_are_some():
+    load = ".1.3.6.1.2.1.25.3.3.1.2"
+    says = ROUTER_SAYS | {f"{load}.1": "10", f"{load}.2": "30"}
+    found = read_router("192.168.1.1", COMMUNITY, "eth0", lambda a, f: snmp(a, f, says))
+    assert found.cpu == 20
+
+
+def test_ports_cpu_and_memory_are_kept_for_the_graphs(signed_in, db):
+    save(signed_in)
+    router(signed_in)
+    counts = {"eth10": (0, 0), "eth2": (0, 0), "eth3": (5, 5)}
+    for minute, (moved, idle) in enumerate([(0, 0), (6000, 12_000), (606_000, 18_000)]):
+        ports = counts | {"eth10": (moved, 0), "eth2": (0, moved)}
+        figures = RouterRead(9.0 + minute, moved, 0, 0, memory=40, idle=(idle, 4), ports=ports)
+        read_router_figures(db, lambda m=minute: at(m * 60), lambda *_, f=figures: f)
+
+    found = read_wan_page(db, "24h", at(130)).router
+
+    # The unplugged port carried nothing, and eth2 comes before eth10.
+    assert [p.name for p in found.ports] == ["eth2", "eth10"]
+    assert found.cpu == 75.0
+    assert (found.memory, found.memory_line.now) == (40, 40)
+    # Two minutes share a point or not; the highest is kept, and the average is over both.
+    assert max(v for v in found.received.values if v is not None) == 10_000
+    assert (found.received.now, found.received.average) == (10_000, 5050)
+    assert (found.ports[1].received.highest, found.ports[0].sent.highest) == (10_000, 10_000)
+
+
+def test_a_minute_without_a_read_is_joined_up_and_a_longer_gap_is_not(signed_in, db):
+    save(signed_in)
+    router(signed_in)
+    for minute in (0, 2, 6):
+        db.add(WanRouter(at=at(minute * 60), received=minute + 1.0, sent=0))
+    db.flush()
+    found = read_wan_page(db, "1h", at(400)).router
+    assert found.received.values == [1, 3, 3, None, None, None, 7]
+    assert len(found.times) == 7
 
 
 def test_an_unknown_port_names_the_ones_there_are():

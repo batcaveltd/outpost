@@ -11,6 +11,15 @@
   --warn: light-dark(#8a4b00, #f0b04b);
   --ok: light-dark(#1f6b3a, #6fcf8e);
   --tint: light-dark(#f1efe9, #252930);
+  /* Lines on a graph with many of them, told apart in both themes. */
+  --line-1: light-dark(#b4410e, #f08a4b);
+  --line-2: light-dark(#1f6b3a, #6fcf8e);
+  --line-3: light-dark(#2563a8, #6cb0f5);
+  --line-4: light-dark(#8a4b00, #f0d04b);
+  --line-5: light-dark(#8b3a9c, #d48be6);
+  --line-6: light-dark(#0e7480, #4fd0d8);
+  --line-7: light-dark(#a3231b, #ff8a80);
+  --line-8: light-dark(#666b73, #9aa0a8);
   font-family: system-ui, sans-serif;
   line-height: 1.5;
 }
@@ -256,9 +265,22 @@ main.pihole > * + * { margin-top: 16px; }
 .pair.three { grid-template-columns: repeat(3, 1fr); align-items: start; }
 .pair > * { min-width: 0; margin: 0; }
 .pair td { overflow-wrap: anywhere; }
-.chart svg { display: block; width: 100%; height: 160px; }
+figure.chart { margin: 0; }
+.health section > * + figure.chart { margin-top: 12px; }
+.chart .plot { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; margin-top: 14px; }
+.chart .ticks { position: relative; min-width: 68px; }
+.chart .times span, .chart .figures td { white-space: nowrap; }
+.chart .ticks span { position: absolute; right: 0; transform: translateY(50%); white-space: nowrap; }
+.chart svg { display: block; width: 100%; height: 220px; touch-action: pan-y; }
+.chart svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart .area { opacity: .15; }
+.chart .cursor { stroke: var(--muted); vector-effect: non-scaling-stroke; }
+.chart .figures { margin-top: 8px; }
+.chart .figures th, .chart .figures td { padding: 3px 8px; }
+.chart .figures .num { font-variant-numeric: tabular-nums; }
 .chart polyline { stroke-width: 1.5; vector-effect: non-scaling-stroke; }
-.chart .axis { stroke: var(--border); }
-.chart .times { display: flex; justify-content: space-between; }
+.chart .axis { stroke: var(--border); vector-effect: non-scaling-stroke; }
+.chart .times { grid-column: 2; display: flex; justify-content: space-between; margin-top: 4px; }
+@media (max-width: 800px) { .chart .times span:nth-child(n + 2):nth-child(-n + 5) { display: none; } }
 @media (max-width: 800px) { .pair, .pair.three { grid-template-columns: 1fr; } }
 .statuses { list-style: none; margin: 0; padding: 0; display: flex; gap: 16px; flex-wrap: wrap; }

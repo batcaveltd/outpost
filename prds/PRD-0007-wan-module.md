@@ -44,6 +44,9 @@ at fault, or when it happened.
 - **R7**: Latency and packet loss for each target, now and as a graph.
 - **R8**: Speed test results: the latest download and upload, and a graph of the last 7 days, since tests are hours apart.
 - **R9**: Router uptime, traffic on the internet port and port errors, using 64-bit counters.
+- **R21**: Router CPU and memory use, now and as a graph, when the router reports them.
+- **R22**: Traffic into and out of each router port that carries any. (R21 to R23 added Dec 31, 2026)
+- **R23**: Graphs have a point a minute up to 6 hours, every 2 minutes for 24 hours and every 10 for 7 days, with a scale, the values at any time, and now, average and highest. Traffic points hold their highest minute.
 - **R10**: A list of WAN events with start time and length.
 - **R11**: The other graphs use the same time-range dropdown as Device Health.
 - **R12**: A failed read says why and keeps the last figures, marked as old.

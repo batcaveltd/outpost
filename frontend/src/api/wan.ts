@@ -15,12 +15,29 @@ export const WAN_STATES = [
 ] as const;
 export type WanState = (typeof WAN_STATES)[number];
 
+/** One line on a graph. The points hold each one's highest minute; the average is over all. */
+export type WanLine = {
+  values: (number | null)[];
+  now: number | null;
+  average: number | null;
+  highest: number | null;
+};
+
 export type WanRouter = {
   port: string;
   readAt: string | null;
   uptime: number | null;
   errors: number | null;
-  traffic: { at: string; received: number; sent: number }[];
+  /** Percent in use; null when the router does not say. */
+  cpu: number | null;
+  memory: number | null;
+  times: string[];
+  received: WanLine;
+  sent: WanLine;
+  cpuLine: WanLine;
+  memoryLine: WanLine;
+  /** Every port that carried anything. Bytes a second, seen from the router. */
+  ports: { name: string; received: WanLine; sent: WanLine }[];
   failingSince: string | null;
   note: string | null;
 };
@@ -43,6 +60,16 @@ export type Wan = {
   events: { kind: WanState; startedAt: string; endedAt: string | null }[];
 };
 
+function line(value: unknown): WanLine {
+  const o = rec(value, "line");
+  return {
+    values: numsOrNull(o, "values"),
+    now: numOrNull(o, "now"),
+    average: numOrNull(o, "average"),
+    highest: numOrNull(o, "highest"),
+  };
+}
+
 function router(value: unknown): WanRouter | null {
   if (value === null) return null;
   const o = rec(value, "router");
@@ -51,7 +78,14 @@ function router(value: unknown): WanRouter | null {
     readAt: strOrNull(o, "read_at"),
     uptime: numOrNull(o, "uptime"),
     errors: numOrNull(o, "errors"),
-    traffic: list(o, "traffic", (t) => ({ at: str(t, "at"), received: num(t, "received"), sent: num(t, "sent") })),
+    cpu: numOrNull(o, "cpu"),
+    memory: numOrNull(o, "memory"),
+    times: strings(o, "times"),
+    received: line(o.received),
+    sent: line(o.sent),
+    cpuLine: line(o.cpu_line),
+    memoryLine: line(o.memory_line),
+    ports: list(o, "ports", (p) => ({ name: str(p, "name"), received: line(p.received), sent: line(p.sent) })),
     failingSince: strOrNull(o, "failing_since"),
     note: strOrNull(o, "note"),
   };

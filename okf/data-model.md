@@ -100,6 +100,9 @@ one per finished speed test; `network_wan_router` bytes a second between two rea
 row, the latest. All but the last follow retention. Activity gains `wan_changed`; alerts gain
 `wan_down`, `wan_router`, `wan_poor` and `wan_over`.
 
+`0021`: `network_wan_router` gains `cpu`, `memory` and `ports`, `{port: [received, sent]}` in bytes a
+second, so a router with many ports still adds one row a minute.
+
 `0018` (PRD-0005, the Pi-hole page): `pihole` is an integration key, and
 `network_pihole_state` holds one row, the latest figures (`figures`, `read_at`, `tried_at`).
 It is deleted when Pi-hole is turned off, removed or moved to another address.
