@@ -2,7 +2,7 @@
 type: Plan
 id: PLAN-0006
 title: WAN module (PRD-0007)
-status: draft
+status: approved
 ---
 
 ## Choices
