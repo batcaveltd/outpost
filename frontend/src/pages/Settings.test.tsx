@@ -70,12 +70,9 @@ const CONNECTED = {
 
 type Handler = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** Stub `fetch`: the Discord route reads `discord`
- * (Not connected by default); every other call goes to `handler`. */
-function stubFetch(
-  handler: Handler,
-  discord: object = NOT_CONNECTED,
-) {
+/** Stub `fetch`: the Discord route reads `discord` (Not connected
+ * by default); every other call goes to `handler`. */
+function stubFetch(handler: Handler, discord: object = NOT_CONNECTED) {
   const mock = vi.fn((url: string, init?: RequestInit) => {
     if (url === INTEGRATIONS_URL) return Promise.resolve(reply(200, { dns: OFF, unifi: OFF, pihole: OFF, influxdb: OFF, wan: OFF, router: OFF }));
     if (url === "/api/v1/network/device-types") return Promise.resolve(reply(200, { types: [] }));
@@ -310,7 +307,7 @@ it("names the channel on the Discord switch once connected, and saves turning it
   const fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
     init?.method === "PUT" ? reply(200, read({ discord_alerts: false })) : reply(200, read()),
   );
-  stubFetch(fetchMock, undefined, CONNECTED);
+  stubFetch(fetchMock, CONNECTED);
   render(<Settings />);
 
   const discord = (await screen.findByLabelText("Discord, # network")) as HTMLInputElement;
