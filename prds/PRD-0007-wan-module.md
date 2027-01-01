@@ -29,6 +29,7 @@ at fault, or when it happened.
 ## Network module
 - **R19**: Review moves under Devices and leaves the top bar. Devices has a button to it, and it has a button back.
 - **R20**: While New devices wait for review, Devices in the top bar is orange and shows how many. Not recognized devices do not count, as in PRD-0001 R15.
+- **R24**: PRD-0001 R60's figures move from Settings to the foot of Activity as "Outpost performance, last 30 days". Waiting for review (now on Devices, R20) and the line about targets are dropped. (Added Jan 1, 2027)
 
 ## Module
 - **R1**: WAN is a second module. The header's module label becomes a menu with Network and WAN. This replaces PRD-0001 R63.
@@ -41,11 +42,11 @@ at fault, or when it happened.
 
 ## Page
 - **R6**: A status line says whether the internet is working and when it was checked.
-- **R7**: Latency and packet loss for each target, now and as a graph.
+- **R7**: Latency and packet loss for each target, now and as a graph. The two graphs share one card, "Connection quality", and are switched between.
 - **R8**: Speed test results: the latest download and upload, and a graph of the last 7 days, since tests are hours apart.
 - **R9**: Router uptime, traffic on the internet port and port errors, using 64-bit counters.
 - **R21**: Router CPU and memory use, now and as a graph, when the router reports them.
-- **R22**: Traffic into and out of each router port that carries any. (R21 to R23 added Dec 31, 2026)
+- **R22**: Traffic into and out of each router port that carries any. One card, "WAN traffic", shows the internet port, every port incoming or every port outgoing, as picked. (R21 to R23 added Dec 31, 2026)
 - **R23**: Graphs have a point a minute up to 6 hours, every 2 minutes for 24 hours and every 10 for 7 days, with a scale, the values at any time, and now, average and highest. Traffic points hold their highest minute.
 - **R10**: A list of WAN events with start time and length.
 - **R11**: The other graphs use the same time-range dropdown as Device Health.

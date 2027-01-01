@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useRef, useState } from "react";
 import { clock, when } from "../format";
 
 export type Series = {
@@ -23,6 +23,10 @@ type Props = {
   /** The top of the chart, when it should not follow the largest value. */
   top?: number;
   timeLabel?: (iso: string) => string;
+  /** What a screen reader calls the graph, when the title does not say which one is shown. */
+  label?: string;
+  /** Goes beside the title, such as a choice of what to show. */
+  controls?: ReactNode;
 };
 
 /** Round steps up to at least `max`: 0, 250, 500, 750, 1000. */
@@ -52,7 +56,7 @@ function stretches(values: (number | null)[]): [number, number][][] {
 
 /** A line chart of values over time (PRD-0005 R11, R12; PRD-0007 R23). Null leaves a gap. Point
  *  at it, or focus it and use the arrow keys, to read the values at one time. */
-export function LineChart({ title, times, series, format, top, timeLabel = clock }: Props) {
+export function LineChart({ title, times, series, format, top, timeLabel = clock, label = title, controls }: Props) {
   const [at, setAt] = useState<number | null>(null);
   const plot = useRef<SVGSVGElement>(null);
   const say = format ?? ((value: number) => Math.round(value).toLocaleString());
@@ -107,6 +111,7 @@ export function LineChart({ title, times, series, format, top, timeLabel = clock
     <figure className="card chart">
       <figcaption className="title-row">
         <h3>{title}</h3>
+        {controls}
         <span className="small muted push">{shown !== null && when(times[shown] ?? "")}</span>
       </figcaption>
       {times.length === 0 ? (
@@ -126,7 +131,7 @@ export function LineChart({ title, times, series, format, top, timeLabel = clock
               viewBox={`0 0 ${W} ${H}`}
               preserveAspectRatio="none"
               role="img"
-              aria-label={`${title}. ${summary}.`}
+              aria-label={`${label}. ${summary}.`}
               tabIndex={0}
               onPointerMove={point}
               onPointerDown={point}

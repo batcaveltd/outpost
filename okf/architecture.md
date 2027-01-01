@@ -352,7 +352,8 @@ the 30 days before now: the median seconds from outage start (`after.since` on t
 entry) to `sent_at` over sent `down` and `repeated` alerts; the median from the device's
 `first_seen_at` to `sent_at` over sent `new_device` alerts; false alarms out of alerts sent;
 No data minutes clipped to the window; and New devices waiting (Not recognized excluded).
-Test alerts count nowhere. Settings shows them in `frontend/src/pages/Measures.tsx`.
+Test alerts count nowhere. Activity shows them, but for the
+review backlog, in `frontend/src/pages/Measures.tsx`.
 
 `discord` (`read_discord_measures`, PRD-0002 R56) is null while Discord is not connected.
 Its window starts at the later of 30 days ago and `connected_at`. It holds: alerts posted
@@ -361,7 +362,7 @@ alerts held (alerts with a row queued in an unreachable period, which are left o
 posted) and the catch-ups; the longest unreachable period clipped to the window; and
 posted alerts handled in Discord, meaning a change with source `discord` and the alert's
 `alert_id`, or a Discord change to the same device after the post and before the device's
-next posted alert. Settings shows them as four tiles under "Discord, since …".
+next posted alert. Activity shows them as four tiles under "Discord, since …".
 
 # Daily summary
 

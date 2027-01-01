@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { getWan, type HealthSpan, messageOf, startSpeedTest, type Wan as Read, type WanLine, type WanRouter, type WanState } from "../api";
 import { LineChart } from "../components/LineChart";
 import { SpanSelect } from "../components/SpanSelect";
+import { ViewChips } from "../components/ViewChips";
 import { bitRate, clock, duration, shortDate, sinceWhen } from "../format";
 
 const REFRESH_MS = 30_000;
@@ -102,6 +103,7 @@ type BodyProps = { read: Read; span: HealthSpan; onSpeedTest: () => void; proble
 
 function Body({ read, span, onSpeedTest, problem }: BodyProps) {
   const state = STATES[read.state];
+  const [quality, setQuality] = useState<"ms" | "loss">("ms");
   const timeLabel = span === "7d" ? shortDate : clock;
   const name = (t: { address: string; isRouter: boolean }) => (t.isRouter ? `Router ${t.address}` : t.address);
   const lines = (of: "ms" | "loss") =>
@@ -128,8 +130,25 @@ function Body({ read, span, onSpeedTest, problem }: BodyProps) {
           ))}
         </div>
       )}
-      <LineChart title="Latency" times={read.times} format={ms} timeLabel={timeLabel} series={lines("ms")} />
-      <LineChart title="Lost pings" times={read.times} format={lost} timeLabel={timeLabel} series={lines("loss")} />
+      <LineChart
+        title="Connection quality"
+        label={`Connection quality, ${quality === "ms" ? "Latency" : "Lost pings"}`}
+        times={read.times}
+        format={quality === "ms" ? ms : lost}
+        timeLabel={timeLabel}
+        series={lines(quality)}
+        controls={
+          <ViewChips
+            label="Quality to show"
+            views={[
+              ["ms", "Latency"],
+              ["loss", "Lost pings"],
+            ]}
+            shown={quality}
+            onPick={setQuality}
+          />
+        }
+      />
       <Speed read={read} onSpeedTest={onSpeedTest} problem={problem} />
       <Router router={read.router} timeLabel={timeLabel} />
       <section className="card" aria-labelledby="wan-events">
@@ -210,6 +229,37 @@ function traffic(name: string, colour: string, line: WanLine) {
   };
 }
 
+type TrafficView = "internet" | "in" | "out";
+
+/** The internet port's traffic, or every port's one way at a time, in one card. */
+function WanTraffic({ router, timeLabel }: { router: WanRouter; timeLabel: (iso: string) => string }) {
+  const [picked, setPicked] = useState<TrafficView>("internet");
+  const views: [TrafficView, string][] = [
+    ["internet", `${router.port} traffic`],
+    ["in", "Incoming traffic by port"],
+    ["out", "Outgoing traffic by port"],
+  ];
+  const hasPorts = router.ports.length > 0;
+  const view = hasPorts ? picked : "internet";
+  const series =
+    view === "internet"
+      ? [traffic("Download", "var(--accent)", router.received), traffic("Upload", "var(--ok)", router.sent)]
+      : router.ports.map((p, i) => traffic(p.name, portColour(i), view === "in" ? p.received : p.sent));
+  return (
+    <LineChart
+      title="WAN traffic"
+      label={`WAN traffic, ${views.find(([key]) => key === view)?.[1]}`}
+      times={router.times}
+      format={bitRate}
+      timeLabel={timeLabel}
+      series={series}
+      controls={
+        hasPorts && <ViewChips label="Traffic to show" views={views} shown={view} onPick={setPicked} />
+      }
+    />
+  );
+}
+
 function Router({ router, timeLabel }: { router: WanRouter | null; timeLabel: (iso: string) => string }) {
   if (router === null) {
     return (
@@ -247,34 +297,7 @@ function Router({ router, timeLabel }: { router: WanRouter | null; timeLabel: (i
           </div>
         ))}
       </div>
-      <LineChart
-        title={`Traffic on ${router.port}`}
-        times={router.times}
-        format={bitRate}
-        timeLabel={timeLabel}
-        series={[
-          traffic("Download", "var(--accent)", router.received),
-          traffic("Upload", "var(--ok)", router.sent),
-        ]}
-      />
-      {router.ports.length > 0 && (
-        <>
-          <LineChart
-            title="Into the router, by port"
-            times={router.times}
-            format={bitRate}
-            timeLabel={timeLabel}
-            series={router.ports.map((p, i) => traffic(p.name, portColour(i), p.received))}
-          />
-          <LineChart
-            title="Out of the router, by port"
-            times={router.times}
-            format={bitRate}
-            timeLabel={timeLabel}
-            series={router.ports.map((p, i) => traffic(p.name, portColour(i), p.sent))}
-          />
-        </>
-      )}
+      <WanTraffic router={router} timeLabel={timeLabel} />
       {(router.cpuLine.now !== null || router.memoryLine.now !== null) && (
         <LineChart
           title="Router CPU and memory"
