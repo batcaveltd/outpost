@@ -1,5 +1,8 @@
 # Update Log
 
+## 2026-12-31
+* **PRD-0005**: Added the Pi-hole reader and page to [architecture](architecture.md) and migration `0018` to [data model](data-model.md).
+
 ## 2026-12-29
 * **PRD-0003**: Added integrations, the DNS check and the backup name lookup to [architecture](architecture.md) and migration `0016` to [data model](data-model.md). Added the learning [A DNS cache hides that the internet is gone](learnings/a-dns-cache-hides-that-the-internet-is-gone.md).
 

@@ -88,6 +88,10 @@ it; an Undo copies it from the entry it undid.
 - `network_monitor_state.wifi_read_at`: when the controller was last read; null means never,
   and the web interface then has no WiFi column.
 
+`0018` (PRD-0005, the Pi-hole page): `pihole` is an integration key, and
+`network_pihole_state` holds one row, the latest figures (`figures`, `read_at`, `tried_at`).
+It is deleted when Pi-hole is turned off, removed or moved to another address.
+
 `0017` (PRD-0004, device types):
 
 | Table | Migration | One row | Invariants |

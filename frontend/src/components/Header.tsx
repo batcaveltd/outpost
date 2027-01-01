@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
+import { getPihole, INTEGRATIONS_CHANGED } from "../api";
 import { DiscordUnreachable } from "./DiscordUnreachable";
 import { Logo } from "./Logo";
 import { MonitorStatus } from "./MonitorStatus";
@@ -12,6 +13,22 @@ const linkClass = ({ isActive }: { isActive: boolean }) => (isActive ? "on" : ""
  * Under it, a notice while Discord cannot be reached (PRD-0002 R50). */
 export function Header({ onSignOut, monitorRefresh = 0 }: Props) {
   const [unreachableSince, setUnreachableSince] = useState<string | null>(null);
+  const [pihole, setPihole] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      getPihole()
+        .then((read) => live && setPihole(read.enabled))
+        .catch(() => {});
+    void load();
+    window.addEventListener(INTEGRATIONS_CHANGED, load);
+    return () => {
+      live = false;
+      window.removeEventListener(INTEGRATIONS_CHANGED, load);
+    };
+  }, []);
+
   return (
     <>
       <header className="top">
@@ -38,6 +55,11 @@ export function Header({ onSignOut, monitorRefresh = 0 }: Props) {
           <NavLink to="/activity" className={linkClass}>
             Activity
           </NavLink>
+          {pihole && (
+            <NavLink to="/pihole" className={linkClass}>
+              Pi-hole
+            </NavLink>
+          )}
           <NavLink to="/settings" className={linkClass}>
             Settings
           </NavLink>

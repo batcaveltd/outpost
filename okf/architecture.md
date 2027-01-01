@@ -121,6 +121,11 @@ After a scan the router answered, the monitor reads the integrations that are on
   in `network_dns_state`, and sends its alerts through `send_alert`. The internet question is
   a new name each time ([why](learnings/a-dns-cache-hides-that-the-internet-is-gone.md)).
 
+- `pihole.py` reads Pi-hole 6's API (PRD-0005) once a minute, in its own transaction and on
+  one reused session. Only the latest figures are kept (`network_pihole_state`);
+  `pihole_page.py` matches addresses to devices when the page asks. Lookups by device and
+  domain names stay out of chat, Discord, Activity and logs.
+
 Each works in its own savepoint, so one that fails leaves the device check recorded. An alert
 about DNS that ntfy never answered is tried again for a day (`retry_unsent`). The monitor and
 `discord` also wrap the process's name lookup (`backup_dns.py`), so ntfy and Discord are found

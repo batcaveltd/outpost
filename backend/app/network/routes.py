@@ -55,6 +55,8 @@ from app.network.integrations import (
     IntegrationNotFound,
     IntegrationsRead,
     Key,
+    PiholeBody,
+    PiholeSave,
     TestRead,
     UnifiBody,
     UnifiSave,
@@ -63,11 +65,13 @@ from app.network.integrations import (
     remove_integration,
     request_test,
     save_dns,
+    save_pihole,
     save_unifi,
 )
 from app.network.measures import Measures, read_measures
 from app.network.monitor import heartbeat_gap
 from app.network.notifier import Notifier
+from app.network.pihole_page import PiholePage, read_pihole_page
 from app.network.review import (
     KeepRequest,
     MergeRequest,
@@ -472,6 +476,25 @@ def put_unifi(sent: Any = Body(), session: Session = Depends(get_session)) -> In
     body = _with_secret(UnifiSave, sent)
     with integration_errors():
         return save_unifi(session, body, datetime.now(UTC))
+
+
+@router.put("/integrations/pihole")
+def put_pihole(sent: Any = Body(), session: Session = Depends(get_session)) -> IntegrationsRead:
+    body = _with_secret(PiholeSave, sent)
+    with integration_errors():
+        return save_pihole(session, body, datetime.now(UTC))
+
+
+@router.post("/integrations/pihole/test", status_code=status.HTTP_202_ACCEPTED)
+def post_pihole_test(sent: Any = Body(), session: Session = Depends(get_session)) -> TestRead:
+    body = _with_secret(PiholeBody, sent)
+    with integration_errors():
+        return request_test(session, "pihole", body, datetime.now(UTC))
+
+
+@router.get("/pihole")
+def get_pihole(session: Session = Depends(get_session)) -> PiholePage:
+    return read_pihole_page(session)
 
 
 @router.delete("/integrations/{key}")
