@@ -466,7 +466,7 @@ export function Settings() {
         </button>
       </form>
       <DeviceTypesSection />
-      <IntegrationsSection discord={discordChannel} />
+      <IntegrationsSection />
       <DiscordCard />
       <Appearance />
       <Measures />

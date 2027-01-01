@@ -11,6 +11,7 @@ Once the daily summary's time has passed it writes the summary of the day before
 It is also what reads the integrations set up in Settings (PRD-0003): UniFi and the DNS check
 after each device check, and a Test within a few seconds of it being asked for. Each runs
 with a short time limit in its own savepoint, so one that fails leaves the check as it was.
+The WAN module (PRD-0007) runs beside the loop, in threads of its own (`wan.py`).
 The compose health check reads a heartbeat file with `--healthcheck`.
 """
 
@@ -59,6 +60,7 @@ from app.network.scanner import (
     read_host_network,
 )
 from app.network.settings import read_settings
+from app.network.wan import start_wan
 from app.network.wifi import WifiSource, record_wifi
 
 log = logging.getLogger("app.network.monitor")
@@ -207,6 +209,8 @@ def run(heartbeat: Path = HEARTBEAT) -> None:
         except SQLAlchemyError as error:
             log.warning("database not ready: %s", type(error).__name__)
             time.sleep(BEAT_SECONDS)
+    gateway = host.gateway if host is not None else None
+    start_wan(str(gateway) if gateway is not None else None, utc_now)
     log.info("started; range found %s", host.network if host else "nothing")
     last: TickResult | None = None
     while True:

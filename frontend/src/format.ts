@@ -74,3 +74,11 @@ export function unknown(value: string | null): string {
 export function deviceName(name: string | null): string {
   return name ?? "Unnamed device";
 }
+
+/** Bytes a second, as network speed. */
+export function rate(bytes: number): string {
+  const bits = bytes * 8;
+  if (bits >= 1_000_000) return `${(bits / 1_000_000).toFixed(1)} Mb/s`;
+  if (bits >= 1_000) return `${(bits / 1_000).toFixed(1)} kb/s`;
+  return `${Math.round(bits)} b/s`;
+}

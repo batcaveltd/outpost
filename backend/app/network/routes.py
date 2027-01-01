@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.deps import current_account
@@ -60,9 +61,13 @@ from app.network.integrations import (
     Key,
     PiholeBody,
     PiholeSave,
+    RouterBody,
+    RouterSave,
     TestRead,
     UnifiBody,
     UnifiSave,
+    WanBody,
+    WanSave,
     read_integrations,
     read_test,
     remove_integration,
@@ -70,9 +75,13 @@ from app.network.integrations import (
     save_dns,
     save_influx,
     save_pihole,
+    save_router,
     save_unifi,
+    save_wan,
+    wan_config,
 )
 from app.network.measures import Measures, read_measures
+from app.network.models import Device
 from app.network.monitor import heartbeat_gap
 from app.network.notifier import Notifier
 from app.network.pihole_page import PiholePage, read_pihole_page
@@ -113,6 +122,7 @@ from app.network.undo import (
     record_undo_in_chat,
     undo_change,
 )
+from app.network.wan import WanPage, read_wan_page, request_speed_test
 
 
 class MonitorStatus(BaseModel):
@@ -126,6 +136,10 @@ class MonitorStatus(BaseModel):
     # Since when Discord has not been reachable, for the notice under the header
     # (PRD-0002 R50); null while it is, or while Discord is not connected.
     discord_unreachable_since: datetime | None
+    # New devices waiting for review, for the mark on Devices (PRD-0007 R20).
+    new_devices: int = 0
+    # Whether to offer the WAN module in the header (PRD-0007 R2).
+    wan: bool = False
 
 
 class RangeConfirm(BaseModel):
@@ -164,6 +178,11 @@ def read_monitor_status(session: Session, now: datetime) -> MonitorStatus:
             max(0, int((now - finished).total_seconds())) if finished is not None else None
         ),
         discord_unreachable_since=unreachable_since(session),
+        new_devices=session.scalar(
+            select(func.count()).select_from(Device).where(Device.review_state == "new")
+        )
+        or 0,
+        wan=wan_config(session) is not None,
     )
 
 
@@ -508,6 +527,44 @@ def post_influxdb_test(sent: Any = Body(), session: Session = Depends(get_sessio
     body = _with_secret(InfluxBody, sent)
     with integration_errors():
         return request_test(session, "influxdb", body, datetime.now(UTC))
+
+
+@router.put("/integrations/wan")
+def put_wan(body: WanSave, session: Session = Depends(get_session)) -> IntegrationsRead:
+    return save_wan(session, body, datetime.now(UTC))
+
+
+@router.post("/integrations/wan/test", status_code=status.HTTP_202_ACCEPTED)
+def post_wan_test(body: WanBody, session: Session = Depends(get_session)) -> TestRead:
+    return request_test(session, "wan", body, datetime.now(UTC))
+
+
+@router.put("/integrations/router")
+def put_router(sent: Any = Body(), session: Session = Depends(get_session)) -> IntegrationsRead:
+    body = _with_secret(RouterSave, sent)
+    with integration_errors():
+        return save_router(session, body, datetime.now(UTC))
+
+
+@router.post("/integrations/router/test", status_code=status.HTTP_202_ACCEPTED)
+def post_router_test(sent: Any = Body(), session: Session = Depends(get_session)) -> TestRead:
+    body = _with_secret(RouterBody, sent)
+    with integration_errors():
+        return request_test(session, "router", body, datetime.now(UTC))
+
+
+@router.get("/wan")
+def get_wan(span: Span = "24h", session: Session = Depends(get_session)) -> WanPage:
+    return read_wan_page(session, span, datetime.now(UTC))
+
+
+@router.post("/wan/speed-test", status_code=status.HTTP_202_ACCEPTED)
+def post_speed_test(session: Session = Depends(get_session)) -> WanPage:
+    """Ask the monitor for a speed test now (PRD-0007 R5)."""
+    now = datetime.now(UTC)
+    if not request_speed_test(session, now):
+        raise HTTPException(status.HTTP_409_CONFLICT, "The WAN module is off")
+    return read_wan_page(session, "24h", now)
 
 
 @router.get("/device-health")

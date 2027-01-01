@@ -11,3 +11,4 @@ export * from "./pihole";
 export * from "./measures";
 export * from "./monitor";
 export * from "./settings";
+export * from "./wan";
