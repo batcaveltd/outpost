@@ -14,7 +14,6 @@ import { DeviceTypesSection } from "../components/DeviceTypesSection";
 import { DiscordCard } from "../components/DiscordCard";
 import { IntegrationsSection } from "../components/IntegrationsSection";
 import { SendTest } from "../components/SendTest";
-import { Measures } from "./Measures";
 
 /** Every value as the form holds it: numbers and times as typed, so a bad entry reaches the API's 422. */
 type Form = {
@@ -469,7 +468,6 @@ export function Settings() {
       <IntegrationsSection />
       <DiscordCard />
       <Appearance />
-      <Measures />
       <section className="card" aria-labelledby="s-sign-in">
         <h2 id="s-sign-in">Sign-in</h2>
         <p className="small" style={{ marginBottom: 12 }}>

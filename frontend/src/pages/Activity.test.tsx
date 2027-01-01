@@ -419,5 +419,33 @@ it("shows an error when Activity cannot be loaded", async () => {
   );
   renderPage();
 
-  expect((await screen.findByRole("alert")).textContent).toBe("Activity could not be loaded: Internal Server Error");
+  expect(await screen.findByText("Activity could not be loaded: Internal Server Error")).toBeTruthy();
+});
+
+it("shows how well Outpost itself did, below the list", async () => {
+  const measures = {
+    window_days: 30,
+    since: "2026-11-20T12:00:00Z",
+    down_alert: { median_seconds: 200, alerts: 16 },
+    new_device_alert: { median_seconds: 41, alerts: 1 },
+    false_alarms: 1,
+    alerts_sent: 17,
+    no_data: { minutes: 26, periods: 2 },
+    review: { waiting: 2, oldest_since: null },
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/measures")
+        ? new Response(JSON.stringify(measures), { status: 200 })
+        : new Response("{}", { status: 500 }),
+    ),
+  );
+  render(
+    <MemoryRouter>
+      <Activity />
+    </MemoryRouter>,
+  );
+  const card = await screen.findByRole("region", { name: "Outpost performance, last 30 days" });
+  expect(await within(card).findByText("26 min")).toBeTruthy();
 });
