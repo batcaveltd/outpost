@@ -8,7 +8,9 @@ import {
   type Integrations,
   messageOf,
   type PiholeConfig,
+  type RouterConfig,
   type UnifiConfig,
+  type WanConfig,
 } from "../api";
 import { shortDate } from "../format";
 import { IntegrationCard } from "./IntegrationCard";
@@ -285,8 +287,129 @@ function InfluxIntegration({ integration, onSaved }: CardProps<InfluxConfig>) {
   );
 }
 
-/** Optional outside sources (PRD-0003 R1). `discord` is the connected channel's name, if any. */
-export function IntegrationsSection({ discord }: { discord: string | null }) {
+/** A whole number as a number, and anything else as typed, for the API to refuse. */
+const whole = (value: string) => (/^\d+$/.test(value.trim()) ? Number(value) : value);
+
+function WanIntegration({ integration, onSaved, part }: CardProps<WanConfig> & { part: ReactNode }) {
+  const c = integration.config;
+  const [router, setRouter] = useState(c?.router ?? "");
+  const [targets, setTargets] = useState((c?.targets ?? ["1.1.1.1", "8.8.8.8"]).join(", "));
+  const [latency, setLatency] = useState(String(c?.latency_ms ?? 100));
+  const [loss, setLoss] = useState(String(c?.loss_percent ?? 5));
+  const [minutes, setMinutes] = useState(String(c?.poor_minutes ?? 5));
+  const [hours, setHours] = useState(c ? String(c.speed_hours ?? "") : "6");
+
+  return (
+    <IntegrationCard
+      id="wan"
+      title="WAN"
+      part={part}
+      about="Adds a WAN module, chosen at the top of the page, that watches your internet connection: whether it works, its latency, lost pings and speed. Alerts you when the internet or the router stops answering, or the connection is poor."
+      integration={integration}
+      onSaved={onSaved}
+      body={() => ({
+        config: {
+          router: router.trim() || null,
+          targets: targets.split(/[\s,]+/).filter(Boolean),
+          latency_ms: whole(latency),
+          loss_percent: whole(loss),
+          poor_minutes: whole(minutes),
+          speed_hours: hours.trim() ? whole(hours) : null,
+        },
+      })}
+    >
+      <Field
+        id="wan-router"
+        label="Router"
+        value={router}
+        onChange={setRouter}
+        placeholder="192.168.1.1"
+        help="Its IP address. Leave it blank to use the one Outpost finds."
+      />
+      <Field
+        id="wan-targets"
+        label="Internet addresses to ping"
+        value={targets}
+        onChange={setTargets}
+        help="One to three IP addresses outside your home, with commas between them."
+      />
+      <Field
+        id="wan-latency"
+        label="Poor above (ms)"
+        type="number"
+        value={latency}
+        onChange={setLatency}
+        help="How long an answer may take."
+      />
+      <Field id="wan-loss" label="Poor above (% lost)" type="number" value={loss} onChange={setLoss} />
+      <Field
+        id="wan-minutes"
+        label="Alert when poor for"
+        type="number"
+        value={minutes}
+        onChange={setMinutes}
+        help="Minutes, 2 to 60."
+      />
+      <Field
+        id="wan-hours"
+        label="Speed test every"
+        type="number"
+        value={hours}
+        onChange={setHours}
+        help="Hours. Leave it blank to test only when you ask. Each test fills the line for about 15 seconds, using Cloudflare’s speed test service."
+      />
+    </IntegrationCard>
+  );
+}
+
+function RouterIntegration({ integration, onSaved }: CardProps<RouterConfig>) {
+  const c = integration.config;
+  const [url, setUrl] = useState(c?.url ?? "");
+  const [port, setPort] = useState(c?.port ?? "eth0");
+  const [community, setCommunity] = useState("");
+
+  return (
+    <IntegrationCard
+      id="router"
+      title="Router"
+      nested
+      about="Adds the router’s uptime, traffic and port errors to the WAN module, read over SNMP. Nothing on the router is changed. Needs WAN to be on."
+      integration={integration}
+      onSaved={(all) => {
+        setCommunity("");
+        onSaved(all);
+      }}
+      body={() => ({
+        config: { url: url.trim(), port: port.trim() },
+        ...(community ? { password: community } : {}),
+      })}
+    >
+      <Field id="router-url" label="Router address" value={url} onChange={setUrl} placeholder="192.168.1.1" />
+      <Field
+        id="router-community"
+        label="SNMP community"
+        type="password"
+        value={community}
+        onChange={setCommunity}
+        help={
+          integration.secretSavedAt !== null
+            ? `Saved ${shortDate(integration.secretSavedAt)}. Leave blank to keep it.`
+            : "A read-only one is enough. Stored on this machine and never shown again."
+        }
+      />
+      <Field
+        id="router-port"
+        label="Internet port"
+        value={port}
+        onChange={setPort}
+        help="The port the internet comes in on. Test lists the router’s ports if this one is wrong."
+      />
+    </IntegrationCard>
+  );
+}
+
+/** Optional outside sources (PRD-0003 R1). Discord has its own card. */
+export function IntegrationsSection() {
   const [all, setAll] = useState<Integrations | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -327,15 +450,13 @@ export function IntegrationsSection({ discord }: { discord: string | null }) {
             onSaved={saved}
             part={<InfluxIntegration integration={all.influxdb} onSaved={saved} />}
           />
+          <WanIntegration
+            integration={all.wan}
+            onSaved={saved}
+            part={<RouterIntegration integration={all.router} onSaved={saved} />}
+          />
         </>
       )}
-      <div className="card title-row">
-        <h3>Discord</h3>
-        <span className="small muted">{discord !== null ? `Connected to # ${discord}` : "Not connected"}</span>
-        <a className="push" href="#s-discord">
-          Set up in its own card
-        </a>
-      </div>
     </section>
   );
 }

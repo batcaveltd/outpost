@@ -24,7 +24,7 @@ from uuid import UUID
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -38,13 +38,18 @@ from app.network.models import (
     IntegrationTest,
     MonitorState,
     PiholeState,
+    WanEvent,
+    WanRouter,
+    WanState,
 )
 from app.network.pihole import Pihole, PiholeError
+from app.network.ping import PingError, ping_all
+from app.network.snmp import COMMUNITY, SnmpError, read_router
 from app.network.wifi import UnifiWifi, connect_unifi
 
 log = logging.getLogger(__name__)
 
-type Key = Literal["dns", "unifi", "pihole", "influxdb"]
+type Key = Literal["dns", "unifi", "pihole", "influxdb", "wan", "router"]
 type Status = Literal["off", "waiting", "working", "failing"]
 
 SECRET_MAX = 200
@@ -187,6 +192,58 @@ class InfluxConfig(BaseModel):
         return value
 
 
+class WanConfig(BaseModel):
+    """What the WAN module pings, when it alerts and when it tests the speed (PRD-0007)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Null: the router the monitor finds from its own route.
+    router: str | None = None
+    # Outside the home. It is down only when none of them answers.
+    targets: list[str] = Field(["1.1.1.1", "8.8.8.8"], min_length=1, max_length=3)
+    latency_ms: StrictInt = Field(100, ge=5, le=5000)
+    loss_percent: StrictInt = Field(5, ge=1, le=90)
+    poor_minutes: StrictInt = Field(5, ge=2, le=60)
+    # Hours between speed tests. Null: only when asked.
+    speed_hours: StrictInt | None = Field(6, ge=1, le=168)
+
+    @field_validator("router")
+    @classmethod
+    def _router(cls, value: str | None) -> str | None:
+        return None if value is None or not value.strip() else _ip(value)
+
+    @field_validator("targets")
+    @classmethod
+    def _targets(cls, value: list[str]) -> list[str]:
+        found = [_ip(v) for v in value]
+        if len(set(found)) != len(found):
+            raise ValueError("Enter each address once")
+        return found
+
+
+class RouterConfig(BaseModel):
+    """The router's own figures, read over SNMP (PRD-0007 R4)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str
+    # The port the internet comes in on, as the router names it.
+    port: str = Field("eth0", min_length=1, max_length=64)
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, value: str) -> str:
+        return _ip(value)
+
+    @field_validator("port")
+    @classmethod
+    def _port(cls, value: str) -> str:
+        value = value.strip()
+        if not value or not value.isprintable():
+            raise ValueError("Enter the port's name, such as eth0")
+        return value
+
+
 class IntegrationInvalid(Exception):
     """What was sent cannot be saved or tested; the text says why."""
 
@@ -241,6 +298,35 @@ class InfluxSave(InfluxBody):
     enabled: StrictBool
 
 
+class WanBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    config: WanConfig
+
+
+class WanSave(WanBody):
+    enabled: StrictBool
+
+
+class RouterBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    config: RouterConfig
+    # The SNMP community. Left out or blank keeps the stored one.
+    password: str | None = Field(None, max_length=SECRET_MAX)
+
+    @field_validator("password")
+    @classmethod
+    def _community(cls, value: str | None) -> str | None:
+        if value and not COMMUNITY.fullmatch(value):
+            raise ValueError("The community cannot have spaces, quotes or backslashes")
+        return value
+
+
+class RouterSave(RouterBody):
+    enabled: StrictBool
+
+
 class IntegrationRead[C: BaseModel](BaseModel):
     """What Settings shows (R1, R6). Never the secret: only when it was saved."""
 
@@ -260,6 +346,8 @@ class IntegrationsRead(BaseModel):
     unifi: IntegrationRead[UnifiConfig]
     pihole: IntegrationRead[PiholeConfig]
     influxdb: IntegrationRead[InfluxConfig]
+    wan: IntegrationRead[WanConfig]
+    router: IntegrationRead[RouterConfig]
 
 
 class TestRead(BaseModel):
@@ -319,6 +407,8 @@ def read_integrations(session: Session) -> IntegrationsRead:
         unifi=_read(_row(session, "unifi"), UnifiConfig),
         pihole=_read(_row(session, "pihole"), PiholeConfig),
         influxdb=_read(_row(session, "influxdb"), InfluxConfig),
+        wan=_read(_row(session, "wan"), WanConfig),
+        router=_read(_row(session, "router"), RouterConfig),
     )
 
 
@@ -381,7 +471,9 @@ def reset_dns(session: Session, now: datetime) -> None:
 
 
 def _password(
-    row: Integration | None, config: UnifiConfig | PiholeConfig | InfluxConfig, sent: str | None
+    row: Integration | None,
+    config: UnifiConfig | PiholeConfig | InfluxConfig | RouterConfig,
+    sent: str | None,
 ) -> str:
     """The password to use: the one sent, else the stored one if the address is the same."""
     if sent:
@@ -445,6 +537,63 @@ def influx_row(session: Session) -> tuple[InfluxConfig, str] | None:
     return InfluxConfig.model_validate(row.config), row.secret
 
 
+def wan_config(session: Session, lock: bool = False) -> WanConfig | None:
+    """The WAN module's settings while it is on; None while it is off."""
+    row = _row(session, "wan", lock)
+    if row is None or not row.enabled or row.config is None:
+        return None
+    return WanConfig.model_validate(row.config)
+
+
+def save_wan(session: Session, body: WanSave, now: datetime) -> IntegrationsRead:
+    row, before, was_on = _store(session, "wan", body.enabled, body.config, now)
+    config = row.config or {}
+    moved = any((before or {}).get(k) != config[k] for k in ("router", "targets"))
+    if not (was_on and body.enabled) or moved:
+        _forget_status(row)
+        _forget_wan(session, now)
+    session.flush()
+    return read_integrations(session)
+
+
+def _forget_wan(session: Session, now: datetime) -> None:
+    """Start the pings afresh. An open event ends without an alert: nobody saw it end."""
+    session.execute(
+        update(WanEvent)
+        .where(WanEvent.ended_at.is_(None))
+        .values(ended_at=func.greatest(now, WanEvent.started_at))
+    )
+    session.execute(update(WanState).values(latest=None, checked_at=None, speed_requested_at=None))
+
+
+def router_row(session: Session) -> tuple[RouterConfig, str] | None:
+    """The saved settings and community while the router is read and the WAN module is on."""
+    row = _row(session, "router")
+    if row is None or not row.enabled or row.config is None or row.secret is None:
+        return None
+    if wan_config(session) is None:
+        return None
+    return RouterConfig.model_validate(row.config), row.secret
+
+
+def save_router(session: Session, body: RouterSave, now: datetime) -> IntegrationsRead:
+    community = _password(_row(session, "router", lock=True), body.config, body.password)
+    row, before, _ = _store(session, "router", body.enabled, body.config, now)
+    if row.secret != community:
+        row.secret, row.secret_saved_at = community, now
+    _forget_status(row)
+    if not body.enabled or before != row.config:
+        _forget_router(session)
+    session.flush()
+    return read_integrations(session)
+
+
+def _forget_router(session: Session) -> None:
+    """Traffic of another router or port is not this one's."""
+    session.execute(update(WanState).values(router=None, router_read_at=None))
+    session.execute(delete(WanRouter))
+
+
 def _forget_health(session: Session) -> None:
     session.execute(delete(HealthState))
 
@@ -475,6 +624,10 @@ def remove_integration(session: Session, key: Key, now: datetime) -> Integration
             _forget_health(session)
         elif key == "pihole":
             _forget_pihole(session)
+        elif key == "wan":
+            _forget_wan(session, now)
+        elif key == "router":
+            _forget_router(session)
         else:
             _forget_wifi(session)
         session.execute(delete(IntegrationTest).where(IntegrationTest.key == key))
@@ -624,11 +777,14 @@ def read_pihole_if_due(session: Session, source: PiholeSource, now: datetime) ->
 
 
 def request_test(
-    session: Session, key: Key, body: DnsBody | UnifiBody | PiholeBody | InfluxBody, now: datetime
+    session: Session,
+    key: Key,
+    body: DnsBody | UnifiBody | PiholeBody | InfluxBody | WanBody | RouterBody,
+    now: datetime,
 ) -> TestRead:
     """Ask the monitor to try the values on screen. Saves nothing and sends no alert (R5)."""
     secret = None
-    if isinstance(body, UnifiBody | PiholeBody | InfluxBody):
+    if isinstance(body, UnifiBody | PiholeBody | InfluxBody | RouterBody):
         secret = _password(_row(session, key), body.config, body.password)
     session.execute(delete(IntegrationTest).where(IntegrationTest.key == key))
     row = IntegrationTest(
@@ -701,9 +857,34 @@ def _test_influx(config: InfluxConfig, token: str) -> tuple[bool, str]:
     return True, f"Signed in. Readings from {config.host} are there."
 
 
+def _test_wan(config: WanConfig) -> tuple[bool, str]:
+    addresses = [*([config.router] if config.router else []), *config.targets]
+    try:
+        answers = ping_all(addresses)
+    except PingError as error:
+        return False, f"{error}."
+    said = [
+        f"{a.address} answered in {a.ms:.0f} ms" if a.ms is not None else f"{a.address} is silent"
+        for a in answers
+    ]
+    return all(a.ms is not None for a in answers), f"{'; '.join(said)}."
+
+
+def _test_router(config: RouterConfig, community: str) -> tuple[bool, str]:
+    try:
+        read_router(config.url, community, config.port)
+    except SnmpError as error:
+        return False, f"{error}."
+    return True, f"The router answered, and {config.port} is there."
+
+
 def _run_test(row: IntegrationTest) -> tuple[bool, str]:
     if row.key == "dns":
         return _test_dns(DnsConfig.model_validate(row.config))
+    if row.key == "wan":
+        return _test_wan(WanConfig.model_validate(row.config))
+    if row.key == "router":
+        return _test_router(RouterConfig.model_validate(row.config), row.secret or "")
     if row.key == "influxdb":
         return _test_influx(InfluxConfig.model_validate(row.config), row.secret or "")
     if row.key == "pihole":

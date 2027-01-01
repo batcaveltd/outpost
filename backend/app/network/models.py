@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -54,6 +55,8 @@ ACTIVITY_KINDS = (
     "dns_changed",
     "dns_muted",
     "health_changed",
+    # An outage or poor connection began or ended (PRD-0007), migration 0020.
+    "wan_changed",
 )
 # `test` is Send test (R55), migration 0008; it belongs to no Activity entry.
 # `dns_failing` and `dns_working` are about the DNS check, not a device, migration 0016.
@@ -68,12 +71,17 @@ ALERT_KINDS = (
     "dns_working",
     "health_stopped",
     "health_returned",
+    "wan_down",
+    "wan_router",
+    "wan_poor",
+    "wan_over",
 )
 # The two ways the DNS check fails (PRD-0003 R15): the server answers but cannot look up
 # internet names, or it does not answer at all.
 DNS_FAILURES = ("internet_failing", "not_answering")
 DNS_STATES = ("working", *DNS_FAILURES)
-INTEGRATION_KEYS = ("dns", "unifi", "pihole", "influxdb")
+INTEGRATION_KEYS = ("dns", "unifi", "pihole", "influxdb", "wan", "router")
+WAN_EVENTS = ("internet_down", "router_unreachable", "poor")
 # `discord`: a button pressed in the Discord channel (PRD-0002 R52), migration 0012.
 ACTIVITY_SOURCES = ("monitor", "web", "chat", "discord")
 
@@ -481,6 +489,85 @@ class HealthState(Base):
     watching_since: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # Set while the "readings stopped" alert stands.
     stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WanPing(Base):
+    """What one target's pings did in one minute (PRD-0007 R7), migration 0020. `total_ms` is
+    the sum over those answered, so minutes can be added up."""
+
+    __tablename__ = "network_wan_pings"
+    __table_args__ = (CheckConstraint("lost BETWEEN 0 AND sent", name="network_wan_pings_lost"),)
+
+    minute: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    target: Mapped[str] = mapped_column(String(45), primary_key=True)
+    is_router: Mapped[bool]
+    sent: Mapped[int] = mapped_column(Integer)
+    lost: Mapped[int] = mapped_column(Integer)
+    total_ms: Mapped[float] = mapped_column(Float)
+
+
+class WanSpeed(Base):
+    """One finished speed test (R8)."""
+
+    __tablename__ = "network_wan_speeds"
+
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    down_mbps: Mapped[float] = mapped_column(Float)
+    up_mbps: Mapped[float] = mapped_column(Float)
+
+
+class WanRouter(Base):
+    """Bytes a second on the router's internet port since the read before (R9)."""
+
+    __tablename__ = "network_wan_router"
+
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    received: Mapped[float] = mapped_column(Float)
+    sent: Mapped[float] = mapped_column(Float)
+
+
+class WanEvent(Base):
+    """A stretch of no internet, no router or a poor connection (R10). One open at a time."""
+
+    __tablename__ = "network_wan_events"
+    __table_args__ = (
+        CheckConstraint(_in("kind", WAN_EVENTS), name="network_wan_events_kind"),
+        CheckConstraint(
+            "ended_at IS NULL OR ended_at >= started_at", name="network_wan_events_order"
+        ),
+        Index(
+            "network_wan_events_one_open",
+            text("(ended_at IS NULL)"),
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(20))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WanState(Base):
+    """The one row of the latest WAN readings, and the speed test's turn."""
+
+    __tablename__ = "network_wan_state"
+    __table_args__ = (CheckConstraint("singleton", name="network_wan_state_singleton_true"),)
+
+    singleton: Mapped[bool] = mapped_column(primary_key=True, default=True)
+    # The last round of pings: [{target, is_router, sent, lost, ms}].
+    latest: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The router's last counters, for the next read to take the difference from.
+    router: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    router_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    speed_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set while a speed test runs.
+    speed_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    speed_tried_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Why the last speed test gave no result.
+    speed_note: Mapped[str | None] = mapped_column(Text)
 
 
 class DnsState(Base):

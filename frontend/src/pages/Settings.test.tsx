@@ -91,7 +91,7 @@ function stubFetch(
 ) {
   const mock = vi.fn((url: string, init?: RequestInit) => {
     if (url === MEASURES_URL) return measures(url, init);
-    if (url === INTEGRATIONS_URL) return Promise.resolve(reply(200, { dns: OFF, unifi: OFF, pihole: OFF, influxdb: OFF }));
+    if (url === INTEGRATIONS_URL) return Promise.resolve(reply(200, { dns: OFF, unifi: OFF, pihole: OFF, influxdb: OFF, wan: OFF, router: OFF }));
     if (url === "/api/v1/network/device-types") return Promise.resolve(reply(200, { types: [] }));
     if (url === DISCORD_URL) return Promise.resolve(reply(200, discord));
     return handler(url, init);

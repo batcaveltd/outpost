@@ -28,10 +28,14 @@ header.top {
 .logo { display: block; flex: none; }
 main.gate .logo { margin-bottom: 12px; }
 .module { border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font-size: 13px; color: var(--muted); }
+.module select { border: none; background: none; color: var(--text); font: inherit; font-weight: 600; padding: 0; cursor: pointer; }
+.module option { background: var(--surface); }
 .module b { color: var(--text); font-weight: 600; }
 nav.main { display: flex; gap: 4px; }
 nav.main a { color: var(--muted); padding: 6px 10px; border-radius: 6px; white-space: nowrap; }
+nav.main a.waiting { color: var(--accent); font-weight: 600; }
 nav.main a.on { color: var(--text); background: var(--tint); font-weight: 600; }
+nav.main a.on.waiting { color: var(--accent); }
 .header-end { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .monitor { font-size: 12.5px; color: var(--muted); }
 .monitor .mark { font-weight: 600; }
@@ -95,6 +99,8 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 .tile span { color: var(--muted); font-size: 13px; }
 .tile.alarm { border-left: 4px solid var(--error); }
 .tile.flag { border-left: 4px solid var(--warn); }
+.tiles.two { grid-template-columns: 1fr 1fr; align-items: start; }
+.health section > .title-row + * { margin-top: 10px; }
 .tiles.five { grid-template-columns: repeat(5, 1fr); }
 .tile h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
 
