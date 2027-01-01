@@ -25,7 +25,7 @@ status: approved
 6. Web: module menu, settings card, WAN page (R1, R2, R6 to R12).
 7. Tests with each step, against saved sample replies. Update `okf/`.
 
-## Check on Vault after the update
+## Check on a real network
 - Ping works from the monitor container.
 - The speed test gets close to the line speed.
-- Router traffic matches the EdgeRouter's own figures.
+- Router traffic matches the router's own figures.

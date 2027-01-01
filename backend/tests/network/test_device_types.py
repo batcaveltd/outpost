@@ -57,7 +57,7 @@ def test_import_previews_then_applies(signed_in, db, channel):
     text = "\n".join(
         [
             "# hosts",
-            f"{NAS.upper()}|Vault|Machines",
+            f"{NAS.upper()}|File server|Machines",
             f"{TV}|Living room TV|Screens",
             "aa:bb:cc:00:00:99|Gone|IoT",
             "not a line",
