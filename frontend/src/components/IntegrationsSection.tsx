@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type DnsConfig,
   type InfluxConfig,
@@ -13,6 +13,7 @@ import {
   type WanConfig,
 } from "../api";
 import { shortDate } from "../format";
+import { usePoll } from "../usePoll";
 import { IntegrationCard } from "./IntegrationCard";
 
 type CardProps<C> = { integration: Integration<C>; onSaved: (all: Integrations) => void };
@@ -424,7 +425,23 @@ export function IntegrationsSection() {
   }, []);
 
 
+  // The cards keep what is being typed; only their status follows what is read here.
+  const saves = useRef(0);
+  usePoll(() => {
+    const before = saves.current;
+    getIntegrations()
+      .then((read) => {
+        // A save meanwhile is newer than this read.
+        if (saves.current !== before) return;
+        setAll(read);
+        setError(null);
+      })
+      // The next one may work, and what is shown says when it was last read.
+      .catch(() => {});
+  });
+
   const saved = (next: Integrations) => {
+    saves.current += 1;
     setAll(next);
     window.dispatchEvent(new Event(INTEGRATIONS_CHANGED));
   };

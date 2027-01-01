@@ -11,6 +11,7 @@ import {
 } from "../api";
 import { copyText } from "../clipboard";
 import { clock, deviceName, minutesSince, percent, unknown } from "../format";
+import { usePoll } from "../usePoll";
 import { StateBadge } from "./StateBadge";
 
 const FILTER_WORDS: Record<DeviceFilter, string> = {
@@ -98,9 +99,13 @@ export function DeviceTable({ refresh = 0 }: Props) {
   const [type, setType] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
 
+  const [polled, setPolled] = useState(0);
+  usePoll(() => setPolled((n) => n + 1));
+
+  useEffect(() => setCopied(null), [filter, query, refresh]);
+
   useEffect(() => {
     let live = true;
-    setCopied(null);
     listDevices(filter, query)
       .then((next) => {
         if (!live) return;
@@ -113,7 +118,7 @@ export function DeviceTable({ refresh = 0 }: Props) {
     return () => {
       live = false;
     };
-  }, [filter, query, refresh]);
+  }, [filter, query, refresh, polled]);
 
   const all = data ? sectionsOf(data.devices, data.types) : [];
   // A chosen type that was deleted since counts as no choice.
