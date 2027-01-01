@@ -210,6 +210,45 @@ function traffic(name: string, colour: string, line: WanLine) {
   };
 }
 
+type TrafficView = "internet" | "in" | "out";
+
+/** The internet port's traffic, or every port's one way at a time, in one card. */
+function WanTraffic({ router, timeLabel }: { router: WanRouter; timeLabel: (iso: string) => string }) {
+  const [picked, setPicked] = useState<TrafficView>("internet");
+  const views: [TrafficView, string][] = [
+    ["internet", `${router.port} traffic`],
+    ["in", "Incoming traffic by port"],
+    ["out", "Outgoing traffic by port"],
+  ];
+  const hasPorts = router.ports.length > 0;
+  const view = hasPorts ? picked : "internet";
+  const series =
+    view === "internet"
+      ? [traffic("Download", "var(--accent)", router.received), traffic("Upload", "var(--ok)", router.sent)]
+      : router.ports.map((p, i) => traffic(p.name, portColour(i), view === "in" ? p.received : p.sent));
+  return (
+    <LineChart
+      title="WAN traffic"
+      label={`WAN traffic, ${views.find(([key]) => key === view)?.[1]}`}
+      times={router.times}
+      format={bitRate}
+      timeLabel={timeLabel}
+      series={series}
+      controls={
+        hasPorts && (
+          <div className="chips" role="group" aria-label="Traffic to show">
+            {views.map(([key, name]) => (
+              <button type="button" className="chip" key={key} aria-pressed={view === key} onClick={() => setPicked(key)}>
+                {name}
+              </button>
+            ))}
+          </div>
+        )
+      }
+    />
+  );
+}
+
 function Router({ router, timeLabel }: { router: WanRouter | null; timeLabel: (iso: string) => string }) {
   if (router === null) {
     return (
@@ -247,34 +286,7 @@ function Router({ router, timeLabel }: { router: WanRouter | null; timeLabel: (i
           </div>
         ))}
       </div>
-      <LineChart
-        title={`Traffic on ${router.port}`}
-        times={router.times}
-        format={bitRate}
-        timeLabel={timeLabel}
-        series={[
-          traffic("Download", "var(--accent)", router.received),
-          traffic("Upload", "var(--ok)", router.sent),
-        ]}
-      />
-      {router.ports.length > 0 && (
-        <>
-          <LineChart
-            title="Into the router, by port"
-            times={router.times}
-            format={bitRate}
-            timeLabel={timeLabel}
-            series={router.ports.map((p, i) => traffic(p.name, portColour(i), p.received))}
-          />
-          <LineChart
-            title="Out of the router, by port"
-            times={router.times}
-            format={bitRate}
-            timeLabel={timeLabel}
-            series={router.ports.map((p, i) => traffic(p.name, portColour(i), p.sent))}
-          />
-        </>
-      )}
+      <WanTraffic router={router} timeLabel={timeLabel} />
       {(router.cpuLine.now !== null || router.memoryLine.now !== null) && (
         <LineChart
           title="Router CPU and memory"

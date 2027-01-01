@@ -105,7 +105,13 @@ test("shows the router's CPU, memory and every port, with the highest minute und
   show(ON);
 
   expect(await screen.findByText("12.5%", { selector: "b" })).toBeTruthy();
-  const into = screen.getByRole("img", { name: "Into the router, by port. eth0: latest 2 Mb/s, eth4: latest 2 Mb/s." });
+  // One card: the internet port first, the others when they are picked.
+  expect(screen.getByRole("img", { name: /^WAN traffic, eth0 traffic\. Download: latest 2 Mb\/s/ })).toBeTruthy();
+  expect(screen.queryByRole("img", { name: /by port/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Outgoing traffic by port" }));
+  expect(screen.getByRole("img", { name: /^WAN traffic, Outgoing traffic by port\. eth0/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Incoming traffic by port" }));
+  const into = screen.getByRole("img", { name: "WAN traffic, Incoming traffic by port. eth0: latest 2 Mb/s, eth4: latest 2 Mb/s." });
   const figures = within(into.closest("figure") as HTMLElement).getAllByRole("row")[2];
   expect(figures?.textContent).toContain("eth4");
   expect(figures?.textContent).toMatch(/2 Mb\/s1\.2 Mb\/s100 Mb\/s$/);
