@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getWan, type HealthSpan, messageOf, startSpeedTest, type Wan as Read, type WanRouter, type WanState } from "../api";
+import { getWan, type HealthSpan, messageOf, startSpeedTest, type Wan as Read, type WanLine, type WanRouter, type WanState } from "../api";
 import { LineChart } from "../components/LineChart";
 import { SpanSelect } from "../components/SpanSelect";
-import { clock, duration, rate, shortDate, sinceWhen } from "../format";
+import { bitRate, clock, duration, shortDate, sinceWhen } from "../format";
 
 const REFRESH_MS = 30_000;
 /** While a speed test runs, look for its result more often. */
@@ -78,8 +78,8 @@ export function Wan() {
   );
 }
 
-const ms = (value: number) => `${value < 10 ? value.toFixed(1) : Math.round(value)} ms`;
-const lost = (value: number) => `${Math.round(value)}%`;
+const ms = (value: number) => `${value < 10 ? Number(value.toFixed(1)) : Math.round(value)} ms`;
+const lost = (value: number) => `${value < 10 ? Number(value.toFixed(1)) : Math.round(value)}%`;
 const mbps = (value: number) => `${Math.round(value).toLocaleString()} Mb/s`;
 
 const STATES: Record<WanState, { badge: string; words: string }> = {
@@ -128,10 +128,8 @@ function Body({ read, span, onSpeedTest, problem }: BodyProps) {
           ))}
         </div>
       )}
-      <div className="pair">
-        <LineChart title="Latency" times={read.times} format={ms} timeLabel={timeLabel} series={lines("ms")} />
-        <LineChart title="Lost pings" times={read.times} format={lost} timeLabel={timeLabel} series={lines("loss")} />
-      </div>
+      <LineChart title="Latency" times={read.times} format={ms} timeLabel={timeLabel} series={lines("ms")} />
+      <LineChart title="Lost pings" times={read.times} format={lost} timeLabel={timeLabel} series={lines("loss")} />
       <Speed read={read} onSpeedTest={onSpeedTest} problem={problem} />
       <Router router={read.router} timeLabel={timeLabel} />
       <section className="card" aria-labelledby="wan-events">
@@ -172,7 +170,6 @@ function Speed({ read, onSpeedTest, problem }: Omit<BodyProps, "span">) {
         </button>
       </div>
       {why !== null && <p className="tone-warn">! The last speed test failed: {why.replace(/\.$/, "")}.</p>}
-      <div className="pair">
         <div className="tiles two">
           <div className="tile">
             <b>{last ? mbps(last.down) : "No data"}</b>
@@ -193,9 +190,24 @@ function Speed({ read, onSpeedTest, problem }: Omit<BodyProps, "span">) {
             { name: "Upload", colour: "var(--ok)", values: read.speeds.map((s) => s.up) },
           ]}
         />
-      </div>
     </section>
   );
+}
+
+const share = (value: number) => `${Number(value.toFixed(1))}%`;
+const portColour = (i: number) => `var(--line-${(i % 8) + 1})`;
+const figures = ({ values, average, highest }: WanLine) => ({ values, average, highest });
+
+/** Bytes a second as the bits that connections are sold in. */
+function traffic(name: string, colour: string, line: WanLine) {
+  const bits = (v: number | null) => (v === null ? null : v * 8);
+  return {
+    name,
+    colour,
+    values: line.values.map(bits),
+    average: bits(line.average),
+    highest: bits(line.highest),
+  };
 }
 
 function Router({ router, timeLabel }: { router: WanRouter | null; timeLabel: (iso: string) => string }) {
@@ -207,6 +219,12 @@ function Router({ router, timeLabel }: { router: WanRouter | null; timeLabel: (i
       </p>
     );
   }
+  const tiles: [string, string][] = [
+    ["Uptime", router.uptime === null ? "No data" : duration(router.uptime / 60)],
+    [`Errors on ${router.port} since it started`, router.errors === null ? "No data" : router.errors.toLocaleString()],
+    ["CPU", router.cpu === null ? "No data" : share(router.cpu)],
+    ["Memory", router.memory === null ? "No data" : share(router.memory)],
+  ];
   return (
     <section aria-labelledby="wan-router-title">
       <div className="title-row">
@@ -221,28 +239,55 @@ function Router({ router, timeLabel }: { router: WanRouter | null; timeLabel: (i
           {router.note !== null && `: ${router.note.replace(/\.$/, "")}`}. These figures are old.
         </p>
       )}
-      <div className="pair">
-        <div className="tiles two">
-          <div className="tile">
-            <b>{router.uptime === null ? "No data" : duration(router.uptime / 60)}</b>
-            <span>Uptime</span>
+      <div className="tiles">
+        {tiles.map(([label, value]) => (
+          <div className="tile" key={label}>
+            <b>{value}</b>
+            <span>{label}</span>
           </div>
-          <div className="tile">
-            <b>{router.errors === null ? "No data" : router.errors.toLocaleString()}</b>
-            <span>Errors on {router.port} since it started</span>
-          </div>
-        </div>
+        ))}
+      </div>
+      <LineChart
+        title={`Traffic on ${router.port}`}
+        times={router.times}
+        format={bitRate}
+        timeLabel={timeLabel}
+        series={[
+          traffic("Download", "var(--accent)", router.received),
+          traffic("Upload", "var(--ok)", router.sent),
+        ]}
+      />
+      {router.ports.length > 0 && (
+        <>
+          <LineChart
+            title="Into the router, by port"
+            times={router.times}
+            format={bitRate}
+            timeLabel={timeLabel}
+            series={router.ports.map((p, i) => traffic(p.name, portColour(i), p.received))}
+          />
+          <LineChart
+            title="Out of the router, by port"
+            times={router.times}
+            format={bitRate}
+            timeLabel={timeLabel}
+            series={router.ports.map((p, i) => traffic(p.name, portColour(i), p.sent))}
+          />
+        </>
+      )}
+      {(router.cpuLine.now !== null || router.memoryLine.now !== null) && (
         <LineChart
-          title={`Traffic on ${router.port}`}
-          times={router.traffic.map((t) => t.at)}
-          format={rate}
+          title="Router CPU and memory"
+          times={router.times}
+          top={100}
+          format={share}
           timeLabel={timeLabel}
           series={[
-            { name: "Download", colour: "var(--accent)", values: router.traffic.map((t) => t.received) },
-            { name: "Upload", colour: "var(--ok)", values: router.traffic.map((t) => t.sent) },
+            { name: "CPU", colour: "var(--accent)", ...figures(router.cpuLine) },
+            { name: "Memory", colour: "var(--ok)", ...figures(router.memoryLine) },
           ]}
         />
-      </div>
+      )}
     </section>
   );
 }

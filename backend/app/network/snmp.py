@@ -8,7 +8,7 @@ import re
 import subprocess
 import tempfile
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 TIMEOUT_SECONDS = 15
@@ -20,6 +20,17 @@ PORT_NAMES = ".1.3.6.1.2.1.31.1.1.1.1"
 UPTIMES = (".1.3.6.1.2.1.25.1.1.0", ".1.3.6.1.2.1.1.3.0")
 RECEIVED, SENT = ".1.3.6.1.2.1.31.1.1.1.6", ".1.3.6.1.2.1.31.1.1.1.10"
 ERRORS = (".1.3.6.1.2.1.2.2.1.14", ".1.3.6.1.2.1.2.2.1.20")
+# Each processor's load over the last minute, in percent.
+CPU_LOADS = ".1.3.6.1.2.1.25.3.3.1.2"
+# For a router without those: ticks spent idle, and how many processors there are.
+CPU_IDLE, CPU_COUNT = ".1.3.6.1.4.1.2021.11.53.0", ".1.3.6.1.4.1.2021.11.67.0"
+# In all, free, and lent to buffers and the cache, which are as good as free.
+MEMORY = tuple(f".1.3.6.1.4.1.2021.4.{n}.0" for n in (5, 6, 14, 15))
+# Ports that are not ones: the router talking to itself.
+INSIDE = re.compile(r"(lo|itf|imq|ifb|dummy|gre|gretap|sit|tunl|ip6tnl|docker|veth)\d*")
+PORTS_MAX = 24
+# Few enough for one reply each.
+OIDS_AT_ONCE = 20
 
 
 class SnmpError(Exception):
@@ -33,6 +44,13 @@ class RouterRead:
     received: int
     sent: int
     errors: int
+    # Percent in use; None when the router does not say.
+    cpu: float | None = None
+    memory: float | None = None
+    # Idle ticks and processors, to work the CPU out from two reads.
+    idle: tuple[int, int] | None = None
+    # Each port's bytes received and sent since the router started.
+    ports: dict[str, tuple[int, int]] = field(default_factory=dict)
 
 
 # Called with the command and the folder that holds its settings file.
@@ -86,13 +104,45 @@ def read_router(address: str, community: str, port: str, run: Run = _run) -> Rou
             known = ", ".join(list(names.values())[:12]) or "none"
             raise SnmpError(f"The router has no port named {port}. Its ports: {known}")
         oids = [f"{oid}.{index}" for oid in (RECEIVED, SENT, *ERRORS)]
-        found = _ask(run, folder, "snmpget", address, [*UPTIMES, *oids])
+        shown = [
+            (name, oid.rpartition(".")[2])
+            for oid, name in names.items()
+            if not INSIDE.fullmatch(name)
+        ][:PORTS_MAX]
+        wanted = [*UPTIMES, *oids, CPU_IDLE, CPU_COUNT, *MEMORY]
+        wanted += [f"{oid}.{i}" for _, i in shown for oid in (RECEIVED, SENT) if i != index]
+        found: dict[str, str] = {}
+        for i in range(0, len(wanted), OIDS_AT_ONCE):
+            found |= _ask(run, folder, "snmpget", address, wanted[i : i + OIDS_AT_ONCE])
+        loads = _ask(run, folder, "snmpwalk", address, [CPU_LOADS])
     try:
         received, sent = (int(found[oid]) for oid in oids[:2])
         errors = sum(int(found.get(oid, 0)) for oid in oids[2:])
         ticks = next((int(found[oid]) for oid in UPTIMES if oid in found), None)
+        ports = {
+            name: (int(found[f"{RECEIVED}.{i}"]), int(found[f"{SENT}.{i}"]))
+            for name, i in shown
+            if f"{RECEIVED}.{i}" in found and f"{SENT}.{i}" in found
+        }
+        cpu = sum(int(v) for v in loads.values()) / len(loads) if loads else None
+        idle = None
+        if CPU_IDLE in found and int(found.get(CPU_COUNT, 0)) > 0:
+            idle = (int(found[CPU_IDLE]), int(found[CPU_COUNT]))
+        memory = None
+        if all(oid in found for oid in MEMORY[:2]) and (total := int(found[MEMORY[0]])) > 0:
+            free = sum(int(found.get(oid, 0)) for oid in MEMORY[1:])
+            memory = 100 * max(0, total - free) / total
     except KeyError as error:
         raise SnmpError(f"The router has no 64-bit counters for {port}") from error
     except ValueError as error:
         raise SnmpError("The router's answer was not understood") from error
-    return RouterRead(None if ticks is None else ticks / 100, received, sent, errors)
+    return RouterRead(
+        None if ticks is None else ticks / 100,
+        received,
+        sent,
+        errors,
+        cpu=cpu,
+        memory=memory,
+        idle=idle,
+        ports=ports,
+    )
