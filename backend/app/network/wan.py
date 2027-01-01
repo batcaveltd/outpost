@@ -18,6 +18,7 @@ stays open until new ones say it is over.
 """
 
 import logging
+import re
 import threading
 import time
 from collections import deque
@@ -358,22 +359,63 @@ def read_router_figures(
         return True
     state = _state(session)
     before, read_at = state.router, state.router_read_at
+    cpu = figures.cpu
     if before is not None and read_at is not None and timedelta(0) < now - read_at <= COUNTER_GAP:
         seconds = (now - read_at).total_seconds()
         received = figures.received - before["received"]
         sent = figures.sent - before["sent"]
         # Lower counters mean the router restarted in between.
         if received >= 0 and sent >= 0:
-            session.add(WanRouter(at=now, received=received / seconds, sent=sent / seconds))
+            if cpu is None:
+                cpu = _cpu(before.get("idle"), figures.idle, seconds)
+            session.add(
+                WanRouter(
+                    at=now,
+                    received=received / seconds,
+                    sent=sent / seconds,
+                    cpu=cpu,
+                    memory=figures.memory,
+                    ports=_port_rates(before.get("ports") or {}, figures.ports, seconds),
+                )
+            )
     state.router = {
         "uptime": figures.uptime_seconds,
         "received": figures.received,
         "sent": figures.sent,
         "errors": figures.errors,
+        "cpu": cpu,
+        "memory": figures.memory,
+        "idle": figures.idle,
+        "ports": figures.ports,
     }
     state.router_read_at = now
     session.flush()
     return True
+
+
+def _cpu(
+    before: Sequence[int] | None, after: tuple[int, int] | None, seconds: float
+) -> float | None:
+    """Percent in use between two reads, from the ticks not spent idle (100 a second each)."""
+    if before is None or after is None or after[0] < before[0]:
+        return None
+    return min(100.0, max(0.0, 100 - (after[0] - before[0]) / (seconds * after[1])))
+
+
+def _port_rates(
+    before: dict[str, Sequence[int]], after: dict[str, tuple[int, int]], seconds: float
+) -> dict[str, list[float]]:
+    """Bytes a second for each port that carried anything. An unplugged one is left out."""
+    rates = {}
+    for name, now in after.items():
+        then = before.get(name)
+        if then is None or now[0] < then[0] or now[1] < then[1] or list(now) == list(then):
+            continue
+        rates[name] = [
+            round((now[0] - then[0]) / seconds, 1),
+            round((now[1] - then[1]) / seconds, 1),
+        ]
+    return rates
 
 
 def request_speed_test(session: Session, now: datetime) -> bool:
@@ -454,9 +496,9 @@ def _repeat(name: str, seconds: int, work: Callable[[Session], object]) -> None:
 # How far back each range goes, and how long one point on a graph is.
 SPANS = {
     "1h": (timedelta(hours=1), timedelta(minutes=1)),
-    "6h": (timedelta(hours=6), timedelta(minutes=5)),
-    "24h": (timedelta(hours=24), timedelta(minutes=15)),
-    "7d": (timedelta(days=7), timedelta(hours=1)),
+    "6h": (timedelta(hours=6), timedelta(minutes=1)),
+    "24h": (timedelta(hours=24), timedelta(minutes=2)),
+    "7d": (timedelta(days=7), timedelta(minutes=10)),
 }
 # Speed tests are hours apart, so a shorter graph would be empty.
 SPEED_SPAN = timedelta(days=7)
@@ -485,10 +527,20 @@ class SpeedRead(BaseModel):
     up_mbps: float
 
 
-class Traffic(BaseModel):
-    at: datetime
-    received: float
-    sent: float
+class Line(BaseModel):
+    """One line on a graph, with the highest minute in each point so that bursts show. The
+    average is over every minute, not over those."""
+
+    values: list[float | None]
+    now: float | None
+    average: float | None
+    highest: float | None
+
+
+class PortTraffic(BaseModel):
+    name: str
+    received: Line
+    sent: Line
 
 
 class RouterFigures(BaseModel):
@@ -496,7 +548,15 @@ class RouterFigures(BaseModel):
     read_at: datetime | None
     uptime: float | None
     errors: int | None
-    traffic: list[Traffic]
+    cpu: float | None
+    memory: float | None
+    times: list[datetime]
+    received: Line
+    sent: Line
+    cpu_line: Line
+    memory_line: Line
+    # Every port that carried anything, the internet port included, by name.
+    ports: list[PortTraffic]
     failing_since: datetime | None
     note: str | None
 
@@ -569,29 +629,89 @@ def _pings(
     return times, lines
 
 
+def _line(points: Sequence[tuple[int, float | None]], length: int) -> Line:
+    """Put each minute's value in its point. A single empty point between two is joined up:
+    the router is read about once a minute, so now and then a minute has no read."""
+    values: list[float | None] = [None] * length
+    seen = [(i, v) for i, v in points if v is not None]
+    for i, value in seen:
+        known = values[i]
+        values[i] = value if known is None else max(known, value)
+    for i in range(1, length - 1):
+        if values[i] is None and values[i - 1] is not None:
+            values[i] = values[i + 1]
+    every = [v for _, v in seen]
+    return Line(
+        values=[None if v is None else round(v, 1) for v in values],
+        now=every[-1] if every else None,
+        average=sum(every) / len(every) if every else None,
+        highest=max(every, default=None),
+    )
+
+
+def _by_number(name: str) -> list[tuple[int, str]]:
+    """eth2 before eth10."""
+    return [(int(part), "") if part.isdigit() else (-1, part) for part in re.split(r"(\d+)", name)]
+
+
 def _router(
     session: Session, state: WanState | None, start: datetime, step: timedelta
 ) -> RouterFigures | None:
     read = read_integrations(session).router
     if not read.enabled or read.config is None:
         return None
-    bucket = func.date_bin(step, WanRouter.at, start).label("bucket")
     rows = session.execute(
-        select(bucket, func.avg(WanRouter.received), func.avg(WanRouter.sent))
+        select(
+            WanRouter.at,
+            WanRouter.received,
+            WanRouter.sent,
+            WanRouter.cpu,
+            WanRouter.memory,
+            WanRouter.ports,
+        )
         .where(WanRouter.at >= start)
-        .group_by(bucket)
-        .order_by(bucket)
+        .order_by(WanRouter.at)
     ).all()
+    points = [(r.at - start) // step for r in rows]
+    first = points[0] if points else 0
+    length = points[-1] - first + 1 if points else 0
+    points = [p - first for p in points]
+
+    def line(values: list[float | None]) -> Line:
+        return _line(list(zip(points, values, strict=True)), length)
+
+    names = sorted({name for r in rows for name in r.ports or {}}, key=_by_number)
     figures = (state.router if state is not None else None) or {}
     return RouterFigures(
         port=read.config.port,
         read_at=state.router_read_at if state is not None else None,
         uptime=figures.get("uptime"),
         errors=figures.get("errors"),
-        traffic=[Traffic(at=at, received=r, sent=s) for at, r, s in rows],
+        cpu=figures.get("cpu"),
+        memory=figures.get("memory"),
+        times=[start + (first + i) * step for i in range(length)],
+        received=line([r.received for r in rows]),
+        sent=line([r.sent for r in rows]),
+        cpu_line=line([r.cpu for r in rows]),
+        memory_line=line([r.memory for r in rows]),
+        ports=[
+            PortTraffic(
+                name=name,
+                # A port left out of a minute carried nothing in it.
+                received=line([_rate(r.ports, name, 0) for r in rows]),
+                sent=line([_rate(r.ports, name, 1) for r in rows]),
+            )
+            for name in names
+        ],
         failing_since=read.failing_since,
         note=read.note,
     )
+
+
+def _rate(ports: dict[str, list[float]] | None, name: str, way: int) -> float | None:
+    if ports is None:
+        return None
+    return ports[name][way] if name in ports else 0.0
 
 
 def read_wan_page(session: Session, span: str, now: datetime) -> WanPage:
