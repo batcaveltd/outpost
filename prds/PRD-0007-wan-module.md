@@ -29,6 +29,7 @@ at fault, or when it happened.
 ## Network module
 - **R19**: Review moves under Devices and leaves the top bar. Devices has a button to it, and it has a button back.
 - **R20**: While New devices wait for review, Devices in the top bar is orange and shows how many. Not recognized devices do not count, as in PRD-0001 R15.
+- **R24**: PRD-0001 R60's figures move from Settings to the foot of Activity as "Outpost performance, last 30 days". Waiting for review (now on Devices, R20) and the line about targets are dropped. (Added Jan 1, 2027)
 
 ## Module
 - **R1**: WAN is a second module. The header's module label becomes a menu with Network and WAN. This replaces PRD-0001 R63.

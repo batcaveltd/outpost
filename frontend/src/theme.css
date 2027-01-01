@@ -110,7 +110,6 @@ ul.plain { list-style: none; margin: 0; padding: 0; display: flex; flex-directio
 .tile.flag { border-left: 4px solid var(--warn); }
 .tiles.two { grid-template-columns: 1fr 1fr; align-items: start; }
 .health section > .title-row + * { margin-top: 10px; }
-.tiles.five { grid-template-columns: repeat(5, 1fr); }
 .tile h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; }
 
 .badge { display: inline-flex; align-items: center; gap: 4px; border: 1.5px solid currentColor; border-radius: 999px; padding: 0 8px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
@@ -213,7 +212,7 @@ main.chatpage .msg { max-width: 80%; }
   header.top { padding: 10px 14px; gap: 10px; flex-wrap: wrap; }
   nav.main { flex-wrap: wrap; }
   .row { flex-direction: column; }
-  .tiles, .tiles.five { grid-template-columns: repeat(2, 1fr); }
+  .tiles { grid-template-columns: repeat(2, 1fr); }
   .uptime { grid-template-columns: 1fr; }
   /* On a phone chat is the full page, not a panel (R41). */
   .shell { grid-template-columns: minmax(0, 1fr); }
