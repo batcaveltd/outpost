@@ -81,11 +81,11 @@ def open_period(session: Session) -> DiscordUnreachablePeriod | None:
 def mentions(settings: NetworkSettings, alert_kind: str) -> bool:
     """Whether an alert of this kind mentions the linked account outside quiet hours (R14)."""
     choice = settings.discord_mentions
-    if alert_kind in ("down", "repeated", "dns_failing"):
+    if alert_kind in ("down", "repeated", "dns_failing", "health_stopped"):
         return choice.down
     if alert_kind in ("new_device", "rejoin"):
         return choice.new_devices
-    if alert_kind in ("up", "dns_working"):
+    if alert_kind in ("up", "dns_working", "health_returned"):
         return choice.up
     return False
 
@@ -291,6 +291,10 @@ def _render_alert(
     entry = session.get(Activity, alert.activity_id) if alert.activity_id else None
     if entry is not None and entry.kind == "dns_changed":
         return _render_dns(session, choices, alert, entry, now, edit, account)
+    if entry is not None and entry.kind == "health_changed":
+        return render.health_alert(
+            choices, text=alert.text, returned=alert.kind == "health_returned"
+        )
     device = session.get(Device, entry.device_id) if entry and entry.device_id else None
     if entry is None or device is None:
         raise Gone

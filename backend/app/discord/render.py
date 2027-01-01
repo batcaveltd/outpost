@@ -280,6 +280,18 @@ def dns_alert(
     )
 
 
+def health_alert(choices: Choices, *, text: str, returned: bool) -> Payload:
+    """Readings stopped or came back (PRD-0006 R9)."""
+    title, _, rest = text.partition(". ")
+    return _message(
+        choices,
+        title=f"{title.rstrip('.')}.",
+        description=rest or None,
+        color=GREEN if returned else RED,
+        link="/pihole/health",
+    )
+
+
 def new_device_alert(
     choices: Choices,
     *,

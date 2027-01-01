@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   type DnsConfig,
+  type InfluxConfig,
   getIntegrations,
   type Integration,
   INTEGRATIONS_CHANGED,
@@ -161,7 +162,7 @@ function UnifiIntegration({ integration, onSaved }: CardProps<UnifiConfig>) {
   );
 }
 
-function PiholeIntegration({ integration, onSaved }: CardProps<PiholeConfig>) {
+function PiholeIntegration({ integration, onSaved, part }: CardProps<PiholeConfig> & { part: ReactNode }) {
   const c = integration.config;
   const [url, setUrl] = useState(c?.url ?? "");
   const [password, setPassword] = useState("");
@@ -171,6 +172,7 @@ function PiholeIntegration({ integration, onSaved }: CardProps<PiholeConfig>) {
     <IntegrationCard
       id="pihole"
       title="Pi-hole"
+      part={part}
       about="Adds a Pi-hole page with the last 24 hours of lookups, read from Pi-hole 6 once a minute. Nothing on Pi-hole is changed."
       integration={integration}
       onSaved={(all) => {
@@ -199,6 +201,83 @@ function PiholeIntegration({ integration, onSaved }: CardProps<PiholeConfig>) {
         <label className="toggle">
           <input type="checkbox" checked={verify} onChange={(event) => setVerify(event.target.checked)} />
           Verify Pi-hole’s certificate
+        </label>
+        <span className="small muted">Applies to an https address only.</span>
+      </div>
+    </IntegrationCard>
+  );
+}
+
+function InfluxIntegration({ integration, onSaved }: CardProps<InfluxConfig>) {
+  const c = integration.config;
+  const [url, setUrl] = useState(c?.url ?? "");
+  const [org, setOrg] = useState(c?.org ?? "");
+  const [bucket, setBucket] = useState(c?.bucket ?? "");
+  const [host, setHost] = useState(c?.host ?? "");
+  const [iface, setIface] = useState(c?.interface ?? "eth0");
+  const [minutes, setMinutes] = useState(String(c?.alert_minutes ?? 5));
+  const [token, setToken] = useState("");
+  const [verify, setVerify] = useState(c?.verify_tls ?? true);
+
+  return (
+    <IntegrationCard
+      id="influxdb"
+      title="Device Health"
+      nested
+      about="Adds a Device Health page to the Pi-hole page, with the machine’s CPU, memory, disk and network, read from InfluxDB 2 where Telegraf sends them. Alerts you when the readings stop. Nothing in InfluxDB is changed."
+      integration={integration}
+      onSaved={(all) => {
+        setToken("");
+        onSaved(all);
+      }}
+      body={() => ({
+        config: {
+          url: url.trim(),
+          org: org.trim(),
+          bucket: bucket.trim(),
+          host: host.trim(),
+          interface: iface.trim(),
+          alert_minutes: /^\d+$/.test(minutes.trim()) ? Number(minutes) : minutes,
+          verify_tls: verify,
+        },
+        ...(token ? { password: token } : {}),
+      })}
+    >
+      <Field id="influx-url" label="InfluxDB address" value={url} onChange={setUrl} placeholder="http://192.168.1.2:8086" />
+      <Field id="influx-org" label="Organization" value={org} onChange={setOrg} />
+      <Field id="influx-bucket" label="Bucket" value={bucket} onChange={setBucket} />
+      <Field
+        id="influx-token"
+        label="API token"
+        type="password"
+        value={token}
+        onChange={setToken}
+        help={
+          integration.secretSavedAt !== null
+            ? `Saved ${shortDate(integration.secretSavedAt)}. Leave blank to keep it.`
+            : "A token that can only read the bucket is enough. Stored on this machine and never shown again."
+        }
+      />
+      <Field
+        id="influx-host"
+        label="Machine name"
+        value={host}
+        onChange={setHost}
+        help="The host name Telegraf puts on its readings."
+      />
+      <Field id="influx-interface" label="Network interface" value={iface} onChange={setIface} />
+      <Field
+        id="influx-minutes"
+        label="Alert after"
+        type="number"
+        value={minutes}
+        onChange={setMinutes}
+        help="Minutes without a reading, 2 to 60."
+      />
+      <div className="field">
+        <label className="toggle">
+          <input type="checkbox" checked={verify} onChange={(event) => setVerify(event.target.checked)} />
+          Verify InfluxDB’s certificate
         </label>
         <span className="small muted">Applies to an https address only.</span>
       </div>
@@ -243,7 +322,11 @@ export function IntegrationsSection({ discord }: { discord: string | null }) {
         <>
           <DnsIntegration integration={all.dns} onSaved={saved} />
           <UnifiIntegration integration={all.unifi} onSaved={saved} />
-          <PiholeIntegration integration={all.pihole} onSaved={saved} />
+          <PiholeIntegration
+            integration={all.pihole}
+            onSaved={saved}
+            part={<InfluxIntegration integration={all.influxdb} onSaved={saved} />}
+          />
         </>
       )}
       <div className="card title-row">

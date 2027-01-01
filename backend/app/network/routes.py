@@ -48,9 +48,12 @@ from app.network.devices import (
     update_device,
 )
 from app.network.dns_check import DnsCard, DnsOff, mute_dns, read_dns_card
+from app.network.health import HealthPage, Span, read_health_page
 from app.network.integrations import (
     DnsBody,
     DnsSave,
+    InfluxBody,
+    InfluxSave,
     IntegrationInvalid,
     IntegrationNotFound,
     IntegrationsRead,
@@ -65,6 +68,7 @@ from app.network.integrations import (
     remove_integration,
     request_test,
     save_dns,
+    save_influx,
     save_pihole,
     save_unifi,
 )
@@ -490,6 +494,25 @@ def post_pihole_test(sent: Any = Body(), session: Session = Depends(get_session)
     body = _with_secret(PiholeBody, sent)
     with integration_errors():
         return request_test(session, "pihole", body, datetime.now(UTC))
+
+
+@router.put("/integrations/influxdb")
+def put_influxdb(sent: Any = Body(), session: Session = Depends(get_session)) -> IntegrationsRead:
+    body = _with_secret(InfluxSave, sent)
+    with integration_errors():
+        return save_influx(session, body, datetime.now(UTC))
+
+
+@router.post("/integrations/influxdb/test", status_code=status.HTTP_202_ACCEPTED)
+def post_influxdb_test(sent: Any = Body(), session: Session = Depends(get_session)) -> TestRead:
+    body = _with_secret(InfluxBody, sent)
+    with integration_errors():
+        return request_test(session, "influxdb", body, datetime.now(UTC))
+
+
+@router.get("/device-health")
+def get_device_health(span: Span = "6h", session: Session = Depends(get_session)) -> HealthPage:
+    return read_health_page(session, span, datetime.now(UTC))
 
 
 @router.get("/pihole")
