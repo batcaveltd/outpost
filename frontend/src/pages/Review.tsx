@@ -43,10 +43,10 @@ export function Review() {
           <p>Nothing to review. Each new device appears here when the monitor first sees it.</p>
         </div>
       ) : review.firstScan ? (
-        <FirstScanTable devices={review.devices} onDone={setReview} />
+        <FirstScanTable devices={review.devices} types={review.types} onDone={setReview} />
       ) : (
         review.devices.map((device) => (
-          <ReviewCard key={device.id} device={device} keptDevices={review.keptDevices} onDone={setReview} />
+          <ReviewCard key={device.id} device={device} keptDevices={review.keptDevices} types={review.types} onDone={setReview} />
         ))
       )}
     </main>

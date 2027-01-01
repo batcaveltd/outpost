@@ -42,3 +42,4 @@ computers, the media players or the smart home devices as groups.
 - **R10**: Devices are matched by MAC address. Before anything changes, Outpost shows what will change, which lines match no device and which lines it cannot read.
 - **R11**: Applying sets each matched device's type, creating types that do not exist. A name is filled in only where the device has none.
 - **R12**: Each changed device gets its own Activity entry that can be undone.
+- **R14**: Review asks for the type when a device is named and kept, one at a time or after the first scan. Undo takes it back. (Added Dec 31, 2026)
