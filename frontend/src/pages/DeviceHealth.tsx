@@ -2,23 +2,16 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   getDeviceHealth,
-  HEALTH_SPANS,
   messageOf,
   type DeviceHealth as Read,
   type HealthSpan,
   type HealthStatus,
 } from "../api";
 import { LineChart } from "../components/LineChart";
-import { clock, duration, shortDate, sinceWhen } from "../format";
+import { SpanSelect } from "../components/SpanSelect";
+import { clock, duration, rate, shortDate, sinceWhen } from "../format";
 
 const REFRESH_MS = 60_000;
-
-const SPAN_NAMES: Record<HealthSpan, string> = {
-  "1h": "Last hour",
-  "6h": "Last 6 hours",
-  "24h": "Last 24 hours",
-  "7d": "Last 7 days",
-};
 
 /** How one machine is doing: its use, its network and what feeds the page (PRD-0006). */
 export function DeviceHealth() {
@@ -49,13 +42,7 @@ export function DeviceHealth() {
       <div className="title-row">
         <h1>Device Health</h1>
         <div className="buttons push">
-          <select aria-label="Time range" value={span} onChange={(e) => setSpan(e.target.value as HealthSpan)}>
-            {HEALTH_SPANS.map((s) => (
-              <option key={s} value={s}>
-                {SPAN_NAMES[s]}
-              </option>
-            ))}
-          </select>
+          <SpanSelect span={span} onChange={setSpan} />
           <Link className="button" to="/pihole">
             Back to Pi-hole
           </Link>
@@ -80,13 +67,6 @@ export function DeviceHealth() {
 }
 
 const share = (value: number) => `${value.toFixed(1)}%`;
-
-function rate(bytes: number): string {
-  const bits = bytes * 8;
-  if (bits >= 1_000_000) return `${(bits / 1_000_000).toFixed(1)} Mb/s`;
-  if (bits >= 1_000) return `${(bits / 1_000).toFixed(1)} kb/s`;
-  return `${Math.round(bits)} b/s`;
-}
 
 function Body({ read, span }: { read: Read; span: HealthSpan }) {
   const c = read.current;

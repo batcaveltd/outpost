@@ -93,6 +93,13 @@ holds one row (the latest figures as `data`, and when readings were last heard, 
 reported stopped), deleted when InfluxDB is turned off, removed or moved. Activity gains
 `health_changed`; alerts gain `health_stopped` and `health_returned`.
 
+`0020` (PRD-0007, WAN): `wan` and `router` are integration keys. `network_wan_pings` has one row
+per target and minute, with the sum of answer times so that minutes add up; `network_wan_speeds`
+one per finished speed test; `network_wan_router` bytes a second between two reads;
+`network_wan_events` the outages and poor connections, one open at most; `network_wan_state` one
+row, the latest. All but the last follow retention. Activity gains `wan_changed`; alerts gain
+`wan_down`, `wan_router`, `wan_poor` and `wan_over`.
+
 `0018` (PRD-0005, the Pi-hole page): `pihole` is an integration key, and
 `network_pihole_state` holds one row, the latest figures (`figures`, `read_at`, `tried_at`).
 It is deleted when Pi-hole is turned off, removed or moved to another address.

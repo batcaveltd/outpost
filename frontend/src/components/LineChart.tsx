@@ -1,6 +1,6 @@
 import { clock } from "../format";
 
-export type Series = { name: string; colour: string; values: number[] };
+export type Series = { name: string; colour: string; values: (number | null)[] };
 
 const W = 600;
 const H = 160;
@@ -16,9 +16,29 @@ type Props = {
   timeLabel?: (iso: string) => string;
 };
 
-/** A small line chart of values per time step (PRD-0005 R11, R12). */
+const latest = (values: (number | null)[], format: (value: number) => string) => {
+  const last = values[values.length - 1];
+  return last == null ? "none" : format(last);
+};
+
+/** The runs of values with nothing missing, so that a gap is drawn as one. */
+function stretches(values: (number | null)[]): [number, number][][] {
+  const runs: [number, number][][] = [];
+  let run: [number, number][] = [];
+  values.forEach((v, i) => {
+    if (v === null) {
+      if (run.length > 0) runs.push(run);
+      run = [];
+    } else run.push([i, v]);
+  });
+  if (run.length > 0) runs.push(run);
+  // One value alone has no length; a short flat line shows it.
+  return runs.map((r) => (r.length === 1 && r[0] ? [r[0], [r[0][0] + 0.3, r[0][1]]] : r));
+}
+
+/** A small line chart of values per time step (PRD-0005 R11, R12). Null leaves a gap. */
 export function LineChart({ title, times, series, format, top, timeLabel = clock }: Props) {
-  const max = top ?? Math.max(1, ...series.flatMap((s) => s.values));
+  const max = top ?? Math.max(1, ...series.flatMap((s) => s.values.map((v) => v ?? 0)));
   const x = (i: number) => (times.length < 2 ? W / 2 : (i / (times.length - 1)) * W);
   const y = (value: number) => H - (value / max) * (H - 4);
   const first = times[0];
@@ -26,8 +46,8 @@ export function LineChart({ title, times, series, format, top, timeLabel = clock
   const summary = series
     .map((s) =>
       format
-        ? `${s.name}: latest ${format(s.values[s.values.length - 1] ?? 0)}`
-        : `${s.name}: ${s.values.reduce((sum, v) => sum + v, 0).toLocaleString()}`,
+        ? `${s.name}: latest ${latest(s.values, format)}`
+        : `${s.name}: ${s.values.reduce<number>((sum, v) => sum + (v ?? 0), 0).toLocaleString()}`,
     )
     .join(", ");
   return (
@@ -49,14 +69,16 @@ export function LineChart({ title, times, series, format, top, timeLabel = clock
           <span className="small muted">{format ? format(max) : max.toLocaleString()}</span>
           <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${title}. ${summary}.`}>
             <line x1="0" x2={W} y1={H} y2={H} className="axis" />
-            {series.map((s) => (
-              <polyline
-                key={s.name}
-                points={s.values.map((v, i) => `${x(i)},${y(v)}`).join(" ")}
-                fill="none"
-                stroke={s.colour}
-              />
-            ))}
+            {series.flatMap((s) =>
+              stretches(s.values).map((points) => (
+                <polyline
+                  key={`${s.name} ${points[0]?.[0]}`}
+                  points={points.map(([i, v]) => `${x(i)},${y(v)}`).join(" ")}
+                  fill="none"
+                  stroke={s.colour}
+                />
+              )),
+            )}
           </svg>
           <div className="times small muted">
             <span>{timeLabel(first)}</span>

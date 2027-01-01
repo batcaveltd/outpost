@@ -129,6 +129,15 @@ After a scan the router answered, the monitor reads the integrations that are on
   minute, the longer graph ranges less often. It keeps only the latest (`network_health_state`)
   and alerts once when the newest reading is older than the chosen delay, once when readings
   return. Time the monitor itself was not running does not count as silence.
+- `wan.py` is the WAN module (PRD-0007). `start_wan` runs three threads beside the scan loop,
+  each with its own sessions, and none holds a transaction open while it waits on the network:
+  pings every 30 seconds (`ping.py`, the system `ping`), the router's figures every minute
+  (`snmp.py`, net-snmp's tools, 64-bit counters, the community only ever in a private file) and
+  the speed test when it is due or asked for (`speed.py`, against Cloudflare, since Ookla's
+  program may not be redistributed). `judge` decides events from the rounds in memory: an outage
+  after 2 minutes, a poor connection when every outside address is bad in each third of the set
+  time. Its alerts use `retry=True`, so `retry_unsent` sends them once the internet is back.
+  `wan` and `router` are integration keys; the header offers the module while `wan` is on.
 
 Each works in its own savepoint, so one that fails leaves the device check recorded. An alert
 about DNS that ntfy never answered is tried again for a day (`retry_unsent`). The monitor and

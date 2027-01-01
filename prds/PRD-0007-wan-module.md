@@ -42,10 +42,10 @@ at fault, or when it happened.
 ## Page
 - **R6**: A status line says whether the internet is working and when it was checked.
 - **R7**: Latency and packet loss for each target, now and as a graph.
-- **R8**: Speed test results: the latest download and upload, and a history graph.
+- **R8**: Speed test results: the latest download and upload, and a graph of the last 7 days, since tests are hours apart.
 - **R9**: Router uptime, traffic on the internet port and port errors, using 64-bit counters.
 - **R10**: A list of WAN events with start time and length.
-- **R11**: Graphs use the same time-range dropdown as Device Health.
+- **R11**: The other graphs use the same time-range dropdown as Device Health.
 - **R12**: A failed read says why and keeps the last figures, marked as old.
 
 ## Alerts

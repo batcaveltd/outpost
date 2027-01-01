@@ -15,6 +15,7 @@ import { Review } from "./pages/Review";
 import { SetPassword } from "./pages/SetPassword";
 import { Settings } from "./pages/Settings";
 import { SignIn } from "./pages/SignIn";
+import { Wan } from "./pages/Wan";
 
 export function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
@@ -85,6 +86,7 @@ export function App() {
         <Route path="/activity" element={<Activity />} />
         <Route path="/pihole" element={<Pihole />} />
         <Route path="/pihole/health" element={<DeviceHealth />} />
+        <Route path="/wan" element={<Wan />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/range" element={<ConfirmRange onConfirmed={() => setMonitorRefresh((n) => n + 1)} />} />
         <Route
