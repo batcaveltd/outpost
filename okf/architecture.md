@@ -153,6 +153,12 @@ Away until the next check turns it Down, with the outage starting at the change.
 The UI screens are `frontend/src/pages/Overview.tsx`, `Devices.tsx`, `Device.tsx` and
 `Review.tsx`; the typed client is `frontend/src/api/devices.ts`.
 
+`network/types.py` holds device types (PRD-0004): the list in Settings and the import of a
+`MAC|name|type` file, which previews before it applies. A type change is a `device_changed`
+entry with `type_id`, so Undo covers it; Undo is refused once the old type is deleted. The
+Devices page builds its sections, type buttons and Copy list in the browser. Copy list falls
+back to `execCommand`, because `navigator.clipboard` does not exist over plain http.
+
 # Alerts
 
 `run_check` raises an alert for Down, Up (from Down), a new hardware address, and a Not

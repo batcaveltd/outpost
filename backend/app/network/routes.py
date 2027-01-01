@@ -83,6 +83,21 @@ from app.network.settings import (
     update_settings,
     validate_range,
 )
+from app.network.types import (
+    ImportFile,
+    ImportResult,
+    TypeInvalid,
+    TypeList,
+    TypeMove,
+    TypeName,
+    TypeNotFound,
+    add_type,
+    delete_type,
+    import_types,
+    move_type,
+    read_types,
+    rename_type,
+)
 from app.network.undo import (
     UndoNotFound,
     UndoResult,
@@ -254,6 +269,62 @@ def post_mute(
 ) -> DeviceDetail:
     with device_errors():
         return mute_device(session, device_id, body.minutes, datetime.now(UTC), "web")
+
+
+# --- Device types (PRD-0004) -----------------------------------------------------------------
+
+
+@contextmanager
+def type_errors() -> Iterator[None]:
+    try:
+        yield
+    except TypeNotFound as error:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such device type") from error
+    except TypeInvalid as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+
+
+@router.get("/device-types")
+def get_device_types(session: Session = Depends(get_session)) -> TypeList:
+    return read_types(session)
+
+
+@router.post("/device-types", status_code=status.HTTP_201_CREATED)
+def post_device_type(body: TypeName, session: Session = Depends(get_session)) -> TypeList:
+    with type_errors():
+        return add_type(session, body.name)
+
+
+@router.post("/device-types/import/preview")
+def post_import_preview(body: ImportFile, session: Session = Depends(get_session)) -> ImportResult:
+    return import_types(session, body.text, datetime.now(UTC), "web", apply=False)
+
+
+@router.post("/device-types/import")
+def post_import(body: ImportFile, session: Session = Depends(get_session)) -> ImportResult:
+    return import_types(session, body.text, datetime.now(UTC), "web", apply=True)
+
+
+@router.patch("/device-types/{type_id}")
+def patch_device_type(
+    type_id: UUID, body: TypeName, session: Session = Depends(get_session)
+) -> TypeList:
+    with type_errors():
+        return rename_type(session, type_id, body.name)
+
+
+@router.post("/device-types/{type_id}/move")
+def post_move_type(
+    type_id: UUID, body: TypeMove, session: Session = Depends(get_session)
+) -> TypeList:
+    with type_errors():
+        return move_type(session, type_id, body.direction)
+
+
+@router.delete("/device-types/{type_id}")
+def delete_device_type(type_id: UUID, session: Session = Depends(get_session)) -> TypeList:
+    with type_errors():
+        return delete_type(session, type_id)
 
 
 @router.get("/review")

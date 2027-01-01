@@ -88,6 +88,15 @@ it; an Undo copies it from the entry it undid.
 - `network_monitor_state.wifi_read_at`: when the controller was last read; null means never,
   and the web interface then has no WiFi column.
 
+`0017` (PRD-0004, device types):
+
+| Table | Migration | One row | Invariants |
+| --- | --- | --- | --- |
+| `network_device_types` | `0017` | A type the owner can give a device: `name`, `position` (the order on the Devices page). Starts with Infrastructure, Machines, Personal, Media and IoT | Unique `lower(name)` |
+
+`network_devices.type_id` points at it and is set to null when the type is deleted. Null shows
+as Other, which is not a row.
+
 # Retention
 
 `backend/app/network/retention.py` deletes, once a day from the monitor loop, history older

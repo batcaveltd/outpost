@@ -3,6 +3,7 @@ export * from "./activity";
 export * from "./auth";
 export * from "./chat";
 export * from "./devices";
+export * from "./deviceTypes";
 export * from "./discord";
 export * from "./integrations";
 export * from "./measures";

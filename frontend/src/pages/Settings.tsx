@@ -10,6 +10,7 @@ import {
 } from "../api";
 import { Appearance } from "../components/Appearance";
 import { ChangePassword } from "../components/ChangePassword";
+import { DeviceTypesSection } from "../components/DeviceTypesSection";
 import { DiscordCard } from "../components/DiscordCard";
 import { IntegrationsSection } from "../components/IntegrationsSection";
 import { SendTest } from "../components/SendTest";
@@ -464,6 +465,7 @@ export function Settings() {
           {save.kind === "saving" ? "Saving…" : "Save settings"}
         </button>
       </form>
+      <DeviceTypesSection />
       <IntegrationsSection discord={discordChannel} />
       <DiscordCard />
       <Appearance />
