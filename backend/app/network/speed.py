@@ -17,7 +17,9 @@ HOST = "speed.cloudflare.com"
 CONNECTIONS = 6
 WARM_UP_SECONDS = 1.5
 MEASURE_SECONDS = 5.0
-DOWN_BYTES = 100_000_000
+# Cloudflare answers 403 to a download of 100 MB, and accepts 50 MB. Each connection asks
+# again until the time is up.
+DOWN_BYTES = 50_000_000
 UP_BYTES = 25_000_000
 CHUNK = 256 * 1024
 TIMEOUT_SECONDS = 10
